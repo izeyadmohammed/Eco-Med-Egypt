@@ -54,6 +54,7 @@
   <div class="mode-tabs admin-tabs" role="tablist" aria-label="أقسام الإدارة">
     <button type="button" role="tab" id="tabManageHospitals" class="mode-tab active" aria-selected="true">🏥 المستشفيات</button>
     <button type="button" role="tab" id="tabManageTransports" class="mode-tab" aria-selected="false">🚚 شركات النقل</button>
+    <button type="button" role="tab" id="tabManageTopups" class="mode-tab" aria-selected="false">💳 طلبات الشحن <span id="topupBadge" class="tab-badge" hidden>0</span></button>
   </div>
 
   <!-- قسم المستشفيات -->
@@ -89,8 +90,82 @@
     <div id="transportsList" class="hospital-grid"></div>
   </section>
 
+  <!-- قسم طلبات الشحن -->
+  <section id="topupsPanel" class="panel" hidden>
+    <div class="section-heading"><h2>طلبات شحن المحافظ (تحويل يدوي)</h2></div>
+    <div class="toolbar">
+      <select id="topupFilter" aria-label="تصفية طلبات الشحن">
+        <option value="pending">في انتظار المراجعة</option>
+        <option value="all">كل الطلبات</option>
+        <option value="approved">المقبولة</option>
+        <option value="rejected">المرفوضة</option>
+        <option value="canceled">الملغاة</option>
+      </select>
+    </div>
+    <div id="topupsList" class="hospital-grid"></div>
+
+    <div class="section-heading" style="margin-top:24px"><h2>إعدادات حسابات التحويل</h2></div>
+    <form id="paySettingsForm" class="panel-inner">
+      <p class="cell-sub">الأرقام والـ QR التي تظهر للمستشفيات في صفحة شحن الرصيد.</p>
+      <div class="form-row">
+        <div>
+          <label for="setInstaNumber">عنوان / رقم إنستاباي</label>
+          <input id="setInstaNumber" type="text" dir="ltr" placeholder="name@instapay أو 01XXXXXXXXX">
+        </div>
+        <div>
+          <label for="setInstaName">اسم صاحب الحساب (اختياري)</label>
+          <input id="setInstaName" type="text">
+        </div>
+      </div>
+      <label for="setInstaLink">لينك دفع إنستاباي (اختياري)</label>
+      <input id="setInstaLink" type="url" dir="ltr" placeholder="https://ipn.eg/...">
+      <div class="form-row">
+        <div>
+          <label for="setWalletNumber">رقم محفظة الموبايل (فودافون كاش...)</label>
+          <input id="setWalletNumber" type="tel" dir="ltr" placeholder="01XXXXXXXXX">
+        </div>
+        <div>
+          <label for="setWalletName">اسم صاحب المحفظة (اختياري)</label>
+          <input id="setWalletName" type="text">
+        </div>
+      </div>
+      <label for="setPayNote">تعليمات تظهر للمستشفى</label>
+      <textarea id="setPayNote" rows="2"></textarea>
+      <div class="form-row">
+        <div>
+          <label for="setQrInsta">QR إنستاباي (صورة)</label>
+          <input id="setQrInsta" type="file" accept="image/*">
+        </div>
+        <div>
+          <label for="setQrWallet">QR المحفظة (صورة)</label>
+          <input id="setQrWallet" type="file" accept="image/*">
+        </div>
+      </div>
+      <div id="payQrStatus" class="cell-sub"></div>
+      <button type="submit" class="button button-primary">حفظ إعدادات الدفع</button>
+      <p id="paySettingsMsg" class="form-message" role="alert"></p>
+    </form>
+  </section>
+
   <footer class="footer">© 2026 Eco Med Egypt — إدارة المستشفيات وشركات النقل</footer>
 </main>
+
+<!-- مراجعة طلب شحن -->
+<div id="topupModal" class="modal-backdrop" hidden>
+  <div class="modal-card" style="max-width:620px;">
+    <div class="modal-header">
+      <h3 id="topupModalTitle">مراجعة طلب شحن</h3>
+      <button type="button" class="modal-close" id="closeTopupModal" aria-label="إغلاق">✕</button>
+    </div>
+    <div id="topupModalBody"></div>
+    <label for="topupAdminNote">ملاحظة تُرفق بالقرار (اختياري)</label>
+    <input id="topupAdminNote" type="text" maxlength="300" placeholder="مثال: وصل المبلغ، أو: لم يصل التحويل">
+    <div class="modal-actions">
+      <button type="button" class="button button-primary" id="approveTopupBtn">✅ موافقة وإضافة الرصيد</button>
+      <button type="button" class="button button-danger" id="rejectTopupBtn">❌ رفض</button>
+    </div>
+  </div>
+</div>
 
 <!-- نافذة تغيير كلمة المرور -->
 <div id="passModal" class="modal-backdrop" hidden>

@@ -48,8 +48,8 @@
           <div class="wallet-amount" id="walletBalance">0.00 ج.م</div>
         </div>
         <div class="wallet-actions">
-          <button type="button" id="topupInstaBtn" class="button button-primary button-sm">⚡ شحن عبر InstaPay</button>
-          <button type="button" id="topupVisaBtn" class="button button-secondary button-sm">💳 شحن بـ Visa</button>
+          <button type="button" id="topupInstaBtn" class="button button-primary button-sm">⚡ شحن عبر إنستاباي</button>
+          <button type="button" id="topupWalletBtn" class="button button-secondary button-sm">📱 تحويل محفظة</button>
         </div>
       </div>
     </div>
@@ -62,6 +62,15 @@
       <p id="discountExplain" class="discount-explain">المركز الأول يحصل على خصم 20%، الثاني 10%، والثالث 5% تلقائياً على جميع الفواتير.</p>
       <div id="miniLeaderboard" class="mini-leaderboard"></div>
     </div>
+  </section>
+
+  <!-- طلبات شحن المحفظة -->
+  <section class="panel" id="topupPanel" hidden>
+    <div class="section-heading">
+      <h2>🧾 طلبات شحن المحفظة</h2>
+      <span class="badge-soft" id="topupPendingBadge" hidden></span>
+    </div>
+    <div id="topupList" class="tx-list"></div>
   </section>
 
   <section class="stats">
@@ -196,21 +205,32 @@
   </div>
 </div>
 
-<!-- بوابة الدفع الإلكتروني (InstaPay & Visa) -->
+<!-- شحن الرصيد بتحويل يدوي (إنستاباي / محفظة موبايل) -->
 <div id="paymentModal" class="modal-backdrop" hidden>
-  <div class="modal-card">
+  <div class="modal-card" style="max-width:560px;">
     <div class="modal-header">
-      <h3>💳 بوابة الدفع الإلكتروني — شحن الرصيد</h3>
+      <h3>💳 شحن الرصيد — تحويل يدوي</h3>
       <button type="button" class="modal-close" id="closePayModal" aria-label="إغلاق">✕</button>
     </div>
 
-    <div class="mode-tabs" role="tablist" aria-label="وسيلة الدفع">
-      <button type="button" role="tab" id="payTabInsta" class="mode-tab active" aria-selected="true">⚡ InstaPay (إنستاباي)</button>
-      <button type="button" role="tab" id="payTabVisa" class="mode-tab" aria-selected="false">💳 بطاقة Visa / Mastercard</button>
+    <div class="mode-tabs" role="tablist" aria-label="وسيلة التحويل">
+      <button type="button" role="tab" id="payTabInsta" class="mode-tab active" aria-selected="true">⚡ إنستاباي</button>
+      <button type="button" role="tab" id="payTabWallet" class="mode-tab" aria-selected="false">📱 محفظة موبايل (كاش)</button>
+    </div>
+
+    <div class="pay-instructions">
+      <div class="pay-target">
+        <span class="stat-label" id="payTargetLabel">حوّل على حساب إنستاباي</span>
+        <strong id="payTargetNumber" dir="ltr">—</strong>
+        <small id="payTargetName"></small>
+      </div>
+      <img id="payQr" class="pay-qr" alt="QR التحويل" hidden>
+      <a id="payLink" class="button button-secondary button-sm" target="_blank" rel="noopener noreferrer" hidden>🔗 فتح لينك الدفع</a>
+      <p class="pay-hint" id="payNote"></p>
     </div>
 
     <form id="paymentForm">
-      <label for="payAmount">مبلغ الشحن (ج.م)</label>
+      <label for="payAmount">مبلغ التحويل (ج.م)</label>
       <div class="amount-chips">
         <button type="button" class="amount-chip" data-amt="500">500 ج.م</button>
         <button type="button" class="amount-chip" data-amt="1000">1,000 ج.م</button>
@@ -219,37 +239,33 @@
       </div>
       <input id="payAmount" type="number" min="50" max="100000" step="10" value="1000" required>
 
-      <div id="instapayFields">
-        <div class="instapay-receiver">
-          <span>حساب الاستقبال الرسمي للمنصة:</span>
-          <strong dir="ltr">ecomed.egypt@instapay</strong>
-        </div>
-        <label for="instapayHandle">عنوان InstaPay الخاص بك أو رقم الهاتف المسجّل</label>
-        <input id="instapayHandle" type="text" dir="ltr" placeholder="hospital@instapay أو 010XXXXXXXX" required>
-      </div>
+      <label for="paySender">الرقم اللي حوّلت منه</label>
+      <input id="paySender" type="tel" inputmode="numeric" maxlength="11" dir="ltr" placeholder="01XXXXXXXXX" required>
 
-      <div id="visaFields" hidden>
-        <label for="cardHolder">اسم حامل البطاقة</label>
-        <input id="cardHolder" type="text" placeholder="الاسم كما يظهر على البطاقة">
+      <label for="payReference">رقم عملية التحويل (اختياري)</label>
+      <input id="payReference" type="text" maxlength="60" dir="ltr" placeholder="رقم المرجع في تطبيق المحفظة">
 
-        <label for="cardNumber">رقم البطاقة (Visa / Mastercard)</label>
-        <input id="cardNumber" type="text" inputmode="numeric" maxlength="19" dir="ltr" placeholder="4111 1111 1111 1111">
+      <label for="payReceipt">صورة إثبات التحويل <span class="req">*</span></label>
+      <input id="payReceipt" type="file" accept="image/jpeg,image/png,image/webp" required>
+      <div id="payReceiptPreview" class="receipt-preview" hidden></div>
 
-        <div class="form-row">
-          <div>
-            <label for="cardExpiry">تاريخ الانتهاء</label>
-            <input id="cardExpiry" type="text" maxlength="5" dir="ltr" placeholder="12/29">
-          </div>
-          <div>
-            <label for="cardCvv">رمز الأمان CVV</label>
-            <input id="cardCvv" type="password" inputmode="numeric" maxlength="4" dir="ltr" placeholder="123">
-          </div>
-        </div>
-      </div>
+      <label for="payNoteInput">ملاحظة (اختياري)</label>
+      <input id="payNoteInput" type="text" maxlength="300" placeholder="أي تفاصيل تساعد الإدارة في المراجعة">
 
-      <button type="submit" class="button button-primary">تأكيد الدفع وشحن الرصيد فوراً</button>
+      <button type="submit" class="button button-primary">إرسال طلب الشحن للمراجعة</button>
       <p id="payMessage" class="form-message" role="alert"></p>
     </form>
+  </div>
+</div>
+
+<!-- معاينة إيصال تحويل -->
+<div id="receiptModal" class="modal-backdrop" hidden>
+  <div class="modal-card" style="max-width:640px;">
+    <div class="modal-header">
+      <h3>🧾 إثبات التحويل</h3>
+      <button type="button" class="modal-close" id="closeReceiptModal" aria-label="إغلاق">✕</button>
+    </div>
+    <div id="receiptModalBody" style="text-align:center;"></div>
   </div>
 </div>
 

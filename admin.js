@@ -1,4 +1,4 @@
-// admin.js — إدارة المستشفيات وشركات النقل (للمالك)
+// admin.js — إدارة المستشفيات وشركات النقل وطلبات شحن المحافظ (للمالك)
 const $ = id => document.getElementById(id);
 
 const list = $("hospitalsList");
@@ -21,6 +21,7 @@ $("tabManageHospitals").onclick = () => {
   $("tabManageTransports").classList.remove("active");
   $("hospitalsPanel").hidden = false;
   $("transportsPanel").hidden = true;
+  $("topupsPanel").hidden = true;
 };
 
 $("tabManageTransports").onclick = () => {
@@ -28,6 +29,7 @@ $("tabManageTransports").onclick = () => {
   $("tabManageHospitals").classList.remove("active");
   $("transportsPanel").hidden = false;
   $("hospitalsPanel").hidden = true;
+  $("topupsPanel").hidden = true;
 };
 
 async function render() {
@@ -48,6 +50,7 @@ async function render() {
 
     drawHospitals();
     drawTransports();
+    if (!$("topupsPanel").hidden) loadTopups();
   } catch (err) {
     list.innerHTML = `<div class="empty-state error">${esc(err.message)}</div>`;
   }
@@ -282,8 +285,276 @@ $("passForm").addEventListener("submit", async e => {
   }
 });
 
+
+// --- طلبات شحن المحافظ (تحويل يدوي) ---
+let topups = [];
+let currentTopup = null;
+
+const TOPUP_STATUS = {
+  pending: "في انتظار المراجعة",
+  approved: "تمت الموافقة",
+  rejected: "مرفوض",
+  canceled: "ملغي"
+};
+
+function methodLabel(method) {
+  return method === "wallet" ? "📱 محفظة موبايل" : "⚡ إنستاباي";
+}
+
+function topupStatusClass(status) {
+  if (status === "approved") return "status-arrived";
+  if (status === "pending") return "status-pending";
+  return "status-closed";
+}
+
+function setTopupBadge(count) {
+  const badge = $("topupBadge");
+  badge.hidden = !count;
+  badge.textContent = count;
+}
+
+async function loadTopups() {
+  try {
+    const status = $("topupFilter").value;
+    const res = await apiFetch("/api/admin/topup-requests?status=" + encodeURIComponent(status));
+    topups = res.requests || [];
+    setTopupBadge(res.pendingCount || 0);
+    drawTopups();
+  } catch (err) {
+    $("topupsList").innerHTML = `<div class="empty-state error">${esc(err.message)}</div>`;
+  }
+}
+
+function drawTopups() {
+  const list = $("topupsList");
+  if (!topups.length) {
+    list.innerHTML = '<div class="empty-state">لا توجد طلبات شحن في هذا التصنيف.</div>';
+    return;
+  }
+  list.innerHTML = topups.map(r => `
+    <article class="hospital-card">
+      <div class="hospital-info">
+        <div class="hospital-head">
+          <strong>🏥 ${esc(r.hospital_name)}</strong>
+          <span class="badge-soft">${methodLabel(r.method)}</span>
+          <span class="status ${topupStatusClass(r.status)}">${esc(TOPUP_STATUS[r.status] || r.status)}</span>
+        </div>
+        <div class="hospital-meta">
+          <span>💰 المبلغ: <strong>${fmtMoney(r.amount)}</strong></span>
+          <span>📱 من: <span dir="ltr">${esc(r.sender_number || "—")}</span></span>
+          ${r.reference ? `<span>🔖 مرجع: <span dir="ltr">${esc(r.reference)}</span></span>` : ""}
+        </div>
+        <div class="hospital-meta">
+          <span>🕒 ${esc(fmtDate(r.created_at))}</span>
+          ${r.decided_at ? `<span>✅ القرار: ${esc(fmtDate(r.decided_at))}</span>` : ""}
+          ${r.admin_note ? `<span>📝 ${esc(r.admin_note)}</span>` : ""}
+        </div>
+        ${r.note ? `<div class="hospital-meta"><span>🗒️ ${esc(r.note)}</span></div>` : ""}
+      </div>
+      <div class="row-actions">
+        <button class="button button-primary button-sm" data-topup="${esc(r.id)}">${r.status === "pending" ? "🔍 مراجعة الطلب" : "👁️ تفاصيل"}</button>
+      </div>
+    </article>`).join("");
+}
+
+function openTopupModal(id) {
+  const r = topups.find(x => String(x.id) === String(id));
+  if (!r) return;
+  currentTopup = r;
+  $("topupModalTitle").textContent = "مراجعة طلب شحن — " + r.hospital_name;
+  $("topupAdminNote").value = r.admin_note || "";
+  $("topupModalBody").innerHTML = `
+    <div class="detail-grid" style="margin-bottom:12px">
+      <div class="detail-box"><span>المستشفى</span><strong>${esc(r.hospital_name)}</strong></div>
+      <div class="detail-box"><span>المبلغ المطلوب</span><strong>${fmtMoney(r.amount)}</strong></div>
+      <div class="detail-box"><span>وسيلة التحويل</span><strong>${methodLabel(r.method)}</strong></div>
+      <div class="detail-box"><span>الرقم المحوّل منه</span><strong dir="ltr">${esc(r.sender_number || "—")}</strong></div>
+      <div class="detail-box"><span>رقم عملية التحويل</span><strong dir="ltr">${esc(r.reference || "—")}</strong></div>
+      <div class="detail-box"><span>تاريخ الطلب</span><strong>${esc(fmtDate(r.created_at))}</strong></div>
+    </div>
+    ${r.note ? `<div class="detail-box" style="margin-bottom:12px"><span>ملاحظة المستشفى</span><strong>${esc(r.note)}</strong></div>` : ""}
+    <div id="topupReceiptBox" style="text-align:center; margin-bottom:12px">
+      ${r.has_receipt ? '<p class="cell-sub">جاري تحميل صورة التحويل...</p>' : '<p class="empty-state">لا توجد صورة تحويل مرفقة.</p>'}
+    </div>`;
+  const canDecide = r.status === "pending";
+  $("approveTopupBtn").hidden = !canDecide;
+  $("rejectTopupBtn").hidden = !canDecide;
+  $("topupAdminNote").disabled = !canDecide;
+  $("topupModal").hidden = false;
+
+  if (r.has_receipt) {
+    const img = new Image();
+    img.alt = "إثبات التحويل";
+    img.style.cssText = "max-width:100%; border-radius:12px;";
+    img.onload = () => {
+      const box = $("topupReceiptBox");
+      if (box) box.innerHTML = "";
+      if (box) box.appendChild(img);
+    };
+    img.onerror = () => {
+      const box = $("topupReceiptBox");
+      if (box) box.innerHTML = '<p class="empty-state error">تعذّر تحميل صورة التحويل.</p>';
+    };
+    img.src = "/api/topup-requests/" + encodeURIComponent(r.id) + "/receipt";
+  }
+}
+
+async function decideTopup(action) {
+  if (!currentTopup) return;
+  const btn = action === "approve" ? $("approveTopupBtn") : $("rejectTopupBtn");
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "جاري التنفيذ...";
+  try {
+    const res = await apiFetch("/api/admin/topup-requests/" + encodeURIComponent(currentTopup.id), {
+      method: "PATCH",
+      body: JSON.stringify({ action, admin_note: $("topupAdminNote").value.trim() })
+    });
+    toast(
+      action === "approve"
+        ? `تمت الموافقة وإضافة ${fmtMoney(currentTopup.amount)} لرصيد ${currentTopup.hospital_name}`
+        : "تم رفض طلب الشحن",
+      action === "approve" ? "success" : "info",
+      5000
+    );
+    $("topupModal").hidden = true;
+    currentTopup = null;
+    await Promise.all([loadTopups(), render()]);
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+
+$("tabManageTopups").onclick = () => {
+  ["tabManageHospitals", "tabManageTransports"].forEach(id => {
+    $(id).classList.remove("active");
+    $(id).setAttribute("aria-selected", "false");
+  });
+  $("tabManageTopups").classList.add("active");
+  $("tabManageTopups").setAttribute("aria-selected", "true");
+  $("hospitalsPanel").hidden = true;
+  $("transportsPanel").hidden = true;
+  $("topupsPanel").hidden = false;
+  loadTopups();
+};
+
+$("topupFilter").addEventListener("change", loadTopups);
+$("topupsList").addEventListener("click", e => {
+  const b = e.target.closest("button[data-topup]");
+  if (b) openTopupModal(b.dataset.topup);
+});
+$("closeTopupModal").onclick = () => { $("topupModal").hidden = true; currentTopup = null; };
+$("topupModal").addEventListener("click", e => {
+  if (e.target.id === "topupModal") { $("topupModal").hidden = true; currentTopup = null; }
+});
+$("approveTopupBtn").onclick = () => decideTopup("approve");
+$("rejectTopupBtn").onclick = () => decideTopup("reject");
+
+// --- إعدادات حسابات التحويل ---
+let paySettings = null;
+
+function fillPaySettings(s) {
+  paySettings = s;
+  $("setInstaNumber").value = s.instapay.number || "";
+  $("setInstaName").value = s.instapay.name || "";
+  $("setInstaLink").value = s.instapay.link || "";
+  $("setWalletNumber").value = s.wallet.number || "";
+  $("setWalletName").value = s.wallet.name || "";
+  $("setPayNote").value = s.note || "";
+  $("payQrStatus").textContent =
+    "QR إنستاباي: " + (s.instapay.qr_url ? "مضاف" : "غير مضاف") +
+    " • QR المحفظة: " + (s.wallet.qr_url ? "مضاف" : "غير مضاف");
+}
+
+async function loadPaySettings() {
+  try {
+    const res = await apiFetch("/api/admin/payment-settings");
+    fillPaySettings(res.settings);
+  } catch (err) {
+    $("paySettingsMsg").textContent = err.message;
+  }
+}
+
+$("paySettingsForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const msgEl = $("paySettingsMsg");
+  msgEl.classList.remove("error");
+  msgEl.textContent = "جاري الحفظ...";
+  try {
+    const res = await apiFetch("/api/admin/payment-settings", {
+      method: "PATCH",
+      body: JSON.stringify({
+        instapay: {
+          number: $("setInstaNumber").value.trim(),
+          name: $("setInstaName").value.trim(),
+          link: $("setInstaLink").value.trim()
+        },
+        wallet: {
+          number: $("setWalletNumber").value.trim(),
+          name: $("setWalletName").value.trim()
+        },
+        note: $("setPayNote").value.trim()
+      })
+    });
+    fillPaySettings(res.settings);
+    msgEl.textContent = "تم حفظ إعدادات الدفع.";
+    toast("تم حفظ إعدادات الدفع", "success");
+  } catch (err) {
+    msgEl.classList.add("error");
+    msgEl.textContent = err.message;
+  }
+});
+
+async function uploadQr(method, inputId) {
+  const input = $(inputId);
+  const file = input.files && input.files[0];
+  if (!file) return;
+  try {
+    const dataUrl = await readImageFile(file);
+    const res = await apiFetch("/api/admin/payment-settings/qr", {
+      method: "POST",
+      body: JSON.stringify({ method, image: dataUrl })
+    });
+    fillPaySettings(res.settings);
+    toast("تم تحديث صورة QR", "success");
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    input.value = "";
+  }
+}
+
+function readImageFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!/^image\//.test(file.type)) return reject(new Error("اختر صورة صحيحة"));
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("تعذّر قراءة الصورة"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("صورة غير صالحة"));
+      img.onload = () => {
+        const max = 1200;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.85));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+$("setQrInsta").addEventListener("change", () => uploadQr("instapay", "setQrInsta"));
+$("setQrWallet").addEventListener("change", () => uploadQr("wallet", "setQrWallet"));
+
 (async () => {
   const me = await initPageSession("owner");
   if (!me) return;
-  await render();
+  await Promise.all([render(), loadTopups(), loadPaySettings()]);
 })();
