@@ -3,10 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Eco Med Egypt | تسجيل مستشفى</title>
+<title>Eco Med Egypt | تسجيل مستشفى أو شركة نقل</title>
 <link rel="stylesheet" href="style.css">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="supabase-config.js"></script>
 <script src="common.js"></script>
 </head>
 <body class="auth">
@@ -16,26 +14,40 @@
     <span><strong>Eco Med</strong><small>EGYPT</small></span>
   </div>
   <h2>انضم إلى شبكة الرعاية البيئية الآمنة</h2>
-  <p>سجّل بيانات مستشفاك الآن لتتمكن من جدولة طلبات نقل المخلفات الطبية وتتبعها إلكترونياً.</p>
+  <p>اختر نوع حسابك — مستشفى (حكومي أو خاص) لطلب التخلص الآمن، أو شركة نقل طبية معتمدة لتنفيذ الشحنات.</p>
   <ol class="flow">
-    <li>إنشاء حساب المستشفى وتحديد الموقع الجغرافي</li>
+    <li>تحديد نوع الحساب وإدخال بيانات الترخيص والموقع</li>
     <li>مراجعة وتفعيل الحساب من إدارة المنظومة</li>
-    <li>إرسال طلبات النقل العادية والعاجلة بسهولة</li>
-    <li>تحميل تقارير الأوزان وإيصالات التسليم</li>
+    <li>شحن المحفظة بإنستاباي أو فيزا والحصول على خصومات النشاط</li>
+    <li>اختيار نوع سيارة النقل وتتبع الشحنة لحظة بلحظة</li>
   </ol>
 </aside>
 
 <main class="auth-main">
-  <div class="auth-card">
+  <div class="auth-card auth-card-wide">
     <a class="brand m-only" href="index.html">
       <span class="brand-mark">♻</span>
       <span><strong>Eco Med</strong><small>EGYPT</small></span>
     </a>
-    <h1>تسجيل مستشفى جديدة</h1>
-    <p class="auth-sub">بعد التسجيل، سيقوم مسؤول النظام بمراجعة وتفعيل الحساب.</p>
+    <h1>إنشاء حساب جديد</h1>
+    <p class="auth-sub">اختر نوع الجهة ثم أكمل البيانات المطلوبة للتفعيل.</p>
+
+    <div class="mode-tabs" role="tablist" aria-label="نوع التسجيل">
+      <button type="button" role="tab" id="tabHospital" class="mode-tab active" aria-selected="true">🏥 تسجيل مستشفى</button>
+      <button type="button" role="tab" id="tabTransport" class="mode-tab" aria-selected="false">🚚 تسجيل شركة نقل</button>
+    </div>
+
+    <!-- نموذج تسجيل مستشفى -->
     <form id="registerForm">
       <label for="hospitalName">اسم المستشفى / المركز الطبي</label>
       <input id="hospitalName" type="text" placeholder="مثال: مستشفى النيل التخصصي" required>
+
+      <label for="hospitalType">نوع المستشفى</label>
+      <select id="hospitalType" required>
+        <option value="">— اختر نوع المستشفى —</option>
+        <option value="government">🏛️ مستشفى حكومي (دعم إضافي 10% على الفواتير)</option>
+        <option value="private">🏥 مستشفى خاص / مركز طبي خاص</option>
+      </select>
 
       <label for="phone">رقم الهاتف للتواصل والدخول</label>
       <input id="phone" type="tel" inputmode="tel" pattern="^01[0125][0-9]{8}$" placeholder="01XXXXXXXXX" required>
@@ -55,9 +67,42 @@
       <label for="password">كلمة المرور (6 أحرف على الأقل)</label>
       <input id="password" type="password" minlength="6" autocomplete="new-password" placeholder="••••••" required>
 
-      <button class="button button-primary" type="submit">إنشاء الحساب</button>
+      <button class="button button-primary" type="submit">إنشاء حساب المستشفى</button>
       <p id="message" class="form-message" role="alert"></p>
     </form>
+
+    <!-- نموذج تسجيل شركة نقل -->
+    <form id="transportRegisterForm" hidden>
+      <label for="trCompanyName">اسم شركة النقل الطبي</label>
+      <input id="trCompanyName" type="text" placeholder="مثال: شركة الدلتا للنقل الطبي الآمن" required>
+
+      <label for="trPhone">رقم الهاتف للتواصل والدخول</label>
+      <input id="trPhone" type="tel" inputmode="tel" pattern="^01[0125][0-9]{8}$" placeholder="01XXXXXXXXX" required>
+
+      <label for="trAddress">عنوان المقر الرئيسي</label>
+      <input id="trAddress" type="text" placeholder="المحافظة - المنطقة الصناعية" required>
+
+      <label for="trLicenseNumber">رقم الترخيص البيئي / السجل التجاري</label>
+      <input id="trLicenseNumber" type="text" placeholder="مثال: ENV-TR-2026-305" required>
+
+      <label>أنواع سيارات النقل المتوفرة بالأسطول</label>
+      <div class="fleet-checks" id="fleetChecks">
+        <label class="fleet-check"><input type="checkbox" name="fleet" value="small_van" checked> 🚐 فان طبي سريع (حتى 150 كجم)</label>
+        <label class="fleet-check"><input type="checkbox" name="fleet" value="refrigerated" checked> ❄️ سيارة مبردة للمخلفات البيولوجية</label>
+        <label class="fleet-check"><input type="checkbox" name="fleet" value="sealed_truck"> 🚛 شاحنة طبية مغلقة عالية الأمان</label>
+        <label class="fleet-check"><input type="checkbox" name="fleet" value="hazmat_heavy"> ☣️ شاحنة نقل ثقيل للمواد الخطرة</label>
+      </div>
+
+      <label for="trLicenseDoc">صورة ترخيص نقل المخلفات الطبية (اختياري)</label>
+      <input id="trLicenseDoc" type="file" accept="image/*">
+
+      <label for="trPassword">كلمة المرور (6 أحرف على الأقل)</label>
+      <input id="trPassword" type="password" minlength="6" autocomplete="new-password" placeholder="••••••" required>
+
+      <button class="button button-primary" type="submit">تسجيل شركة النقل</button>
+      <p id="trMessage" class="form-message" role="alert"></p>
+    </form>
+
     <p class="auth-switch">لديك حساب بالفعل؟ <a href="index.html">تسجيل الدخول</a></p>
   </div>
 </main>

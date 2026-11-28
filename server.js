@@ -1,14 +1,455 @@
 import express from 'express';
 import path from 'path';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import {
+  WASTE_RATES,
+  VEHICLE_TYPES,
+  HOSPITAL_TYPES,
+  URGENCY_SURCHARGE,
+  MIN_INVOICE_TOTAL,
+  computeHospitalLeaderboard,
+  getHospitalDiscountInfo,
+  validatePaymentInput,
+  hashPassword,
+  roundMoney,
+} from './lib/domain.js';
+import { store } from './lib/store.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const COOKIE_NAME = 'ecomed_session';
+
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '8mb' }));
+
+// Block access to internal backend files, data store, and env files
+app.use((req, res, next) => {
+  const p = req.path.toLowerCase();
+  if (
+    p.startsWith('/data/') ||
+    p === '/data' ||
+    p.startsWith('/lib/') ||
+    p === '/lib' ||
+    p.startsWith('/.env') ||
+    p.endsWith('.bak') ||
+    p === '/package.json' ||
+    p === '/server.js'
+  ) {
+    return res.status(404).end();
+  }
+  next();
+});
 
 app.use(express.static(__dirname, { index: 'index.html' }));
+
+function parseCookies(req) {
+  const header = req.headers.cookie || '';
+  const out = {};
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) out[k] = decodeURIComponent(v);
+  }
+  return out;
+}
+
+function signSession(payload) {
+  const data = Buffer.from(JSON.stringify(payload), 'utf-8').toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(data).digest('base64url');
+  return `${data}.${sig}`;
+}
+
+function verifySession(token) {
+  if (!token || !token.includes('.')) return null;
+  const [data, sig] = token.split('.');
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(data).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(data, 'base64url').toString('utf-8'));
+    if (!parsed || !parsed.exp || parsed.exp < Date.now()) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function setSessionCookie(req, res, user) {
+  const token = signSession({
+    id: user.id || user.phone,
+    phone: user.phone,
+    role: user.role,
+    exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
+  });
+  const isHttps = req.secure || req.get('x-forwarded-proto') === 'https';
+  const attrs = [
+    `${COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'Max-Age=604800',
+    isHttps ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax',
+  ];
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+function clearSessionCookie(req, res) {
+  const isHttps = req.secure || req.get('x-forwarded-proto') === 'https';
+  const attrs = [
+    `${COOKIE_NAME}=`,
+    'Path=/',
+    'HttpOnly',
+    'Max-Age=0',
+    isHttps ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax',
+  ];
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+function verifyCsrf(req, res, next) {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const origin = req.get('origin');
+  const host = req.get('x-forwarded-host') || req.get('host');
+  if (origin && host) {
+    try {
+      const originHost = new URL(origin).host;
+      if (originHost === host) return next();
+    } catch {
+      return res.status(403).json({ error: 'مصدر الطلب غير صالح' });
+    }
+  }
+  if (req.get('x-requested-with') === 'EcoMed') return next();
+  return res.status(403).json({ error: 'تم رفض الطلب لأسباب أمنية' });
+}
+
+function requireAuth(roles = null) {
+  return async (req, res, next) => {
+    try {
+      const cookies = parseCookies(req);
+      const session = verifySession(cookies[COOKIE_NAME]);
+      const user = await store.getUserProfile(session);
+      if (!user) {
+        return res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً' });
+      }
+      if (roles && !roles.includes(user.role)) {
+        return res.status(403).json({ error: 'ليس لديك صلاحية للوصول لهذا الإجراء' });
+      }
+      req.user = user;
+      next();
+    } catch (err) {
+      res.status(500).json({ error: err.message || 'خطأ في التحقق من الجلسة' });
+    }
+  };
+}
+
+app.use('/api', verifyCsrf);
+
+// --- Auth Endpoints ---
+app.get('/api/auth/bootstrap-status', (req, res) => {
+  res.json({ needsAdminSetup: store.needsAdminSetup() });
+});
+
+app.post('/api/auth/admin-claim', (req, res) => {
+  const result = store.claimAdmin(req.body?.phone, req.body?.password);
+  if (!result.ok) return res.status(400).json({ error: result.error });
+  setSessionCookie(req, res, result.user);
+  res.json({ user: result.user });
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const { phone, password } = req.body || {};
+    const result = await store.authenticate(phone, password);
+    if (!result.ok) return res.status(401).json({ error: result.error });
+    setSessionCookie(req, res, result.user);
+    res.json({ user: result.user });
+  } catch (err) {
+    res.status(500).json({ error: 'تعذّر الاتصال بقاعدة البيانات: ' + err.message });
+  }
+});
+
+app.post('/api/auth/register-hospital', async (req, res) => {
+  try {
+    const result = await store.registerHospital(req.body || {});
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    res.status(201).json({ id: result.id, message: 'تم إنشاء حساب المستشفى بنجاح! في انتظار موافقة الإدارة.' });
+  } catch (err) {
+    res.status(500).json({ error: 'خطأ أثناء التسجيل: ' + err.message });
+  }
+});
+
+app.post('/api/auth/register-transport', async (req, res) => {
+  try {
+    const result = await store.registerTransport(req.body || {});
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    res.status(201).json({ id: result.id, message: 'تم تسجيل شركة النقل بنجاح! في انتظار موافقة الإدارة.' });
+  } catch (err) {
+    res.status(500).json({ error: 'خطأ أثناء التسجيل: ' + err.message });
+  }
+});
+
+app.get('/api/auth/me', async (req, res) => {
+  try {
+    const cookies = parseCookies(req);
+    const session = verifySession(cookies[COOKIE_NAME]);
+    const user = await store.getUserProfile(session);
+    if (!user) return res.json({ user: null });
+    res.json({ user });
+  } catch {
+    res.json({ user: null });
+  }
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  clearSessionCookie(req, res);
+  res.json({ ok: true });
+});
+
+// --- Public / Shared Config & Leaderboard ---
+app.get('/api/pricing-config', (req, res) => {
+  res.json({
+    wasteRates: WASTE_RATES,
+    vehicleTypes: VEHICLE_TYPES,
+    hospitalTypes: HOSPITAL_TYPES,
+    urgencySurcharge: URGENCY_SURCHARGE,
+    minInvoiceTotal: MIN_INVOICE_TOTAL,
+  });
+});
+
+app.get('/api/leaderboard', requireAuth(['hospital', 'owner', 'transport']), async (req, res) => {
+  try {
+    const [requests, hospitals] = await Promise.all([
+      store.getAllRequestsEnriched(),
+      store.getAllHospitalsEnriched(),
+    ]);
+    const leaderboard = computeHospitalLeaderboard(requests, hospitals);
+    const mine = req.user.role === 'hospital'
+      ? getHospitalDiscountInfo(req.user.name, requests, hospitals)
+      : null;
+    res.json({ leaderboard, mine });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- Hospital Wallet & Payment Gateway (InstaPay / Visa) ---
+app.get('/api/wallet', requireAuth(['hospital']), async (req, res) => {
+  try {
+    const [requests, hospitals] = await Promise.all([
+      store.getAllRequestsEnriched(),
+      store.getAllHospitalsEnriched(),
+    ]);
+    const hosp = hospitals.find((h) => h.id === req.user.id);
+    if (!hosp) return res.status(404).json({ error: 'الحساب غير موجود' });
+    const transactions = store.ext.transactions.filter((t) => t.hospital_id === hosp.id);
+    const discountInfo = getHospitalDiscountInfo(hosp.hospital_name, requests, hospitals);
+    res.json({
+      balance: roundMoney(hosp.wallet_balance || 0),
+      hospital_type: hosp.hospital_type || 'private',
+      discountInfo,
+      transactions,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/wallet/topup', requireAuth(['hospital']), async (req, res) => {
+  try {
+    const validation = validatePaymentInput(req.body || {});
+    if (!validation.valid) {
+      return res.status(400).json({ error: validation.error });
+    }
+    const result = await store.topUpWallet(req.user.id, validation);
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    res.json({
+      balance: result.balance,
+      transaction: result.transaction,
+      message: 'تم شحن الرصيد بنجاح عبر بوابة الدفع',
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- Disposal Requests ---
+app.get('/api/requests', requireAuth(['hospital', 'owner', 'transport']), async (req, res) => {
+  try {
+    const [allReqs, allHosps] = await Promise.all([
+      store.getAllRequestsEnriched(),
+      store.getAllHospitalsEnriched(),
+    ]);
+    const hospitalMap = {};
+    for (const h of allHosps) {
+      hospitalMap[h.hospital_name] = {
+        id: h.id,
+        hospital_name: h.hospital_name,
+        hospital_type: h.hospital_type || 'private',
+        phone: h.phone,
+        address: h.address,
+        location: h.location,
+        status: h.status,
+        wallet_balance: roundMoney(h.wallet_balance || 0),
+      };
+    }
+
+    let list = allReqs;
+    if (req.user.role === 'hospital') {
+      list = list.filter((r) => r.hospital_name === req.user.name);
+    } else if (req.user.role === 'transport') {
+      list = list.filter(
+        (r) => r.status === 'pending' || r.transport_company_id === req.user.id
+      );
+    }
+
+    res.json({
+      requests: list,
+      hospitalsMeta: req.user.role === 'hospital' ? undefined : hospitalMap,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/requests', requireAuth(['hospital']), async (req, res) => {
+  try {
+    const result = await store.createRequest(req.user.id, req.body || {});
+    if (!result.ok) {
+      return res.status(400).json({
+        error: result.error,
+        code: result.code || 'BAD_REQUEST',
+        required: result.required,
+        balance: result.balance,
+      });
+    }
+    const [requests, hospitals] = await Promise.all([
+      store.getAllRequestsEnriched(),
+      store.getAllHospitalsEnriched(),
+    ]);
+    const discountInfo = getHospitalDiscountInfo(req.user.name, requests, hospitals);
+    res.status(201).json({
+      request: result.request,
+      invoice: result.invoice,
+      balance: result.balance,
+      discountInfo,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/requests/:id/status', requireAuth(['owner', 'transport']), async (req, res) => {
+  try {
+    const result = await store.updateRequestStatus(req.params.id, req.body?.status, req.user);
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    res.json({ request: result.request });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/requests/:id', requireAuth(['hospital', 'owner']), async (req, res) => {
+  try {
+    const result = await store.deleteOrCancelRequest(req.params.id, req.user);
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    res.json({ ok: true, balance: result.balance });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- Admin Management (Hospitals & Transport Companies) ---
+app.get('/api/admin/overview', requireAuth(['owner']), async (req, res) => {
+  try {
+    const [rawHospitals, requests] = await Promise.all([
+      store.getAllHospitalsEnriched(),
+      store.getAllRequestsEnriched(),
+    ]);
+
+    const reqStatsByHosp = {};
+    for (const r of requests) {
+      if (!reqStatsByHosp[r.hospital_name]) {
+        reqStatsByHosp[r.hospital_name] = { count: 0, weight: 0, spent: 0 };
+      }
+      reqStatsByHosp[r.hospital_name].count++;
+      reqStatsByHosp[r.hospital_name].weight = roundMoney(
+        reqStatsByHosp[r.hospital_name].weight + Number(r.quantity || 0)
+      );
+      reqStatsByHosp[r.hospital_name].spent = roundMoney(
+        reqStatsByHosp[r.hospital_name].spent + Number(r.invoice_total || 0)
+      );
+    }
+
+    const reqStatsByTrans = {};
+    for (const r of requests) {
+      if (!r.transport_company_id) continue;
+      if (!reqStatsByTrans[r.transport_company_id]) {
+        reqStatsByTrans[r.transport_company_id] = { count: 0, weight: 0 };
+      }
+      reqStatsByTrans[r.transport_company_id].count++;
+      reqStatsByTrans[r.transport_company_id].weight = roundMoney(
+        reqStatsByTrans[r.transport_company_id].weight + Number(r.quantity || 0)
+      );
+    }
+
+    const hospitals = rawHospitals.map(({ password, ...rest }) => rest);
+    const transports = store.ext.transports.map(({ password_hash, ...rest }) => rest);
+
+    res.json({ hospitals, transports, reqStatsByHosp, reqStatsByTrans });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/admin/hospitals/:id', requireAuth(['owner']), async (req, res) => {
+  try {
+    const result = await store.updateHospitalAdmin(req.params.id, req.body || {});
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/hospitals/:id', requireAuth(['owner']), async (req, res) => {
+  try {
+    const result = await store.deleteHospitalAdmin(req.params.id);
+    if (!result.ok) return res.status(404).json({ error: result.error });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/admin/transports/:id', requireAuth(['owner']), (req, res) => {
+  const t = store.ext.transports.find((x) => x.id === req.params.id);
+  if (!t) return res.status(404).json({ error: 'شركة النقل غير موجودة' });
+
+  if (req.body?.status === 'approved' || req.body?.status === 'pending') {
+    t.status = req.body.status;
+  }
+  if (typeof req.body?.password === 'string' && req.body.password.trim()) {
+    const p = req.body.password.trim();
+    if (p.length < 6) return res.status(400).json({ error: 'كلمة المرور يجب أن تكون 6 أحرف على الأقل' });
+    t.password_hash = hashPassword(p);
+  }
+  store._persist();
+  res.json({ ok: true });
+});
+
+app.delete('/api/admin/transports/:id', requireAuth(['owner']), (req, res) => {
+  const idx = store.ext.transports.findIndex((x) => x.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'شركة النقل غير موجودة' });
+  store.ext.transports.splice(idx, 1);
+  store._persist();
+  res.json({ ok: true });
+});
 
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));

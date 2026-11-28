@@ -1,13 +1,15 @@
-// لوحة المالك: التحليلات وإدارة جميع الطلبات لحظياً
-const body = document.querySelector("#requestsBody");
-const filter = document.querySelector("#statusFilter");
-const priorityFilter = document.querySelector("#priorityFilter");
-const searchInput = document.querySelector("#searchInput");
-const empty = document.querySelector("#emptyState");
+// script.js — لوحة المالك: التحليلات والخصومات وإدارة جميع الطلبات
 const $ = id => document.getElementById(id);
+
+const body = $("requestsBody");
+const filter = $("statusFilter");
+const priorityFilter = $("priorityFilter");
+const searchInput = $("searchInput");
+const empty = $("emptyState");
 
 let all = [];
 let hospitalMap = {};
+let leaderboard = [];
 
 const NEXT_STATUS = {
   pending: { to: "transit", label: "🚚 بدء النقل" },
@@ -15,49 +17,47 @@ const NEXT_STATUS = {
   arrived: { to: "closed", label: "✅ إغلاق الطلب" }
 };
 
-async function loadHospitalsMeta() {
-  const { data } = await _supabase.from("hospitals").select("*");
-  if (!data) return;
-  hospitalMap = {};
-  let pendingHosp = 0;
-  data.forEach(h => {
-    hospitalMap[h.hospital_name] = h;
-    if (h.status !== "approved") pendingHosp++;
-  });
-  $("activeHospCount").textContent = data.filter(h => h.status === "approved").length;
-  const badge = $("pendingHospBadge");
-  if (pendingHosp > 0) {
-    badge.hidden = false;
-    badge.textContent = pendingHosp;
-  } else {
-    badge.hidden = true;
-  }
-}
-
 async function load(silent = false) {
-  await loadHospitalsMeta();
-  const { data, error } = await _supabase
-    .from("requests")
-    .select("*")
-    .order("created_at", { ascending: false });
+  try {
+    const [reqRes, lbRes, adminRes] = await Promise.all([
+      apiFetch("/api/requests"),
+      apiFetch("/api/leaderboard"),
+      apiFetch("/api/admin/overview")
+    ]);
 
-  if (error) {
+    all = reqRes.requests || [];
+    hospitalMap = reqRes.hospitalsMeta || {};
+    leaderboard = lbRes.leaderboard || [];
+
+    const hospitals = adminRes.hospitals || [];
+    const transports = adminRes.transports || [];
+    const pendingAccounts =
+      hospitals.filter(h => h.status !== "approved").length +
+      transports.filter(t => t.status !== "approved").length;
+
+    $("activeHospCount").textContent = hospitals.filter(h => h.status === "approved").length;
+    const badge = $("pendingHospBadge");
+    if (pendingAccounts > 0) {
+      badge.hidden = false;
+      badge.textContent = pendingAccounts;
+    } else {
+      badge.hidden = true;
+    }
+
+    drawCharts();
+    draw();
+  } catch (err) {
     if (!silent) {
       empty.hidden = false;
       empty.classList.add("error");
-      empty.textContent = "تعذّر تحميل الطلبات. تأكد من الاتصال وحدّث الصفحة.";
+      empty.textContent = err.message || "تعذّر تحميل الطلبات.";
     }
-    return;
   }
-  all = data || [];
-  drawCharts();
-  draw();
 }
 
 function drawCharts() {
   const totalW = all.reduce((s, r) => s + Number(r.quantity || 0), 0);
 
-  // 1. توزيع الأوزان حسب نوع المخلفات
   const byWaste = {};
   all.forEach(r => {
     const k = r.waste_type || "general";
@@ -78,21 +78,15 @@ function drawCharts() {
       }).join("")
     : '<p class="empty-state" style="padding:16px">لا توجد بيانات كافية للتحليل بعد.</p>';
 
-  // 2. أكثر المستشفيات نشاطاً
-  const byHosp = {};
-  all.forEach(r => {
-    const h = r.hospital_name || "غير محدد";
-    byHosp[h] = (byHosp[h] || 0) + Number(r.quantity || 0);
-  });
-  const hospEntries = Object.entries(byHosp).sort((a, b) => b[1] - a[1]).slice(0, 5);
-  const maxH = hospEntries.length ? hospEntries[0][1] : 0;
-  $("hospitalChart").innerHTML = hospEntries.length
-    ? hospEntries.map(([name, w]) => {
-        const pct = maxH ? Math.round((w / maxH) * 100) : 0;
+  const maxCount = leaderboard.length ? leaderboard[0].requestCount : 0;
+  $("hospitalChart").innerHTML = leaderboard.length
+    ? leaderboard.slice(0, 5).map(row => {
+        const pct = maxCount ? Math.round((row.requestCount / maxCount) * 100) : 0;
+        const discText = row.discountPercent > 0 ? ` — خصم ${row.discountPercent}%` : "";
         return `<div>
           <div class="bar-item-head">
-            <span>🏥 ${esc(name)}</span>
-            <span>${w.toFixed(1)} كجم</span>
+            <span>#${row.rank} 🏥 ${esc(row.hospitalName)}</span>
+            <span>${row.requestCount} طلب (${row.totalWeight.toFixed(1)} كجم)${discText}</span>
           </div>
           <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
         </div>`;
@@ -107,6 +101,8 @@ function draw() {
   $("transitRequests").textContent = all.filter(r => r.status === "transit" || r.status === "arrived").length;
   $("completedCount").textContent = all.filter(r => r.status === "closed").length;
   $("totalWeight").textContent = all.reduce((s, r) => s + Number(r.quantity || 0), 0).toFixed(1);
+  const rev = all.reduce((s, r) => s + Number(r.invoice_total || 0), 0);
+  $("totalRevenue").textContent = fmtMoney(rev);
 
   const q = searchInput.value.trim().toLowerCase();
   const st = filter.value;
@@ -117,8 +113,9 @@ function draw() {
     const matchPr = pr === "all" || (r.priority || "normal") === pr;
     const code = reqCode(r.id).toLowerCase();
     const hosp = (r.hospital_name || "").toLowerCase();
+    const veh = ((VEHICLES[r.vehicle_type] || {}).label || "").toLowerCase();
     const notes = (r.notes || "").toLowerCase();
-    const matchQ = !q || code.includes(q) || hosp.includes(q) || notes.includes(q);
+    const matchQ = !q || code.includes(q) || hosp.includes(q) || veh.includes(q) || notes.includes(q);
     return matchSt && matchPr && matchQ;
   });
 
@@ -128,33 +125,45 @@ function draw() {
 
   body.innerHTML = rows.map(r => {
     const h = hospitalMap[r.hospital_name];
+    const v = VEHICLES[r.vehicle_type] || VEHICLES.small_van;
     const next = NEXT_STATUS[r.status];
     const icon = WASTE_ICONS[r.waste_type] || "♻️";
+    const hTypeLabel = HOSPITAL_TYPES[r.hospital_type || (h && h.hospital_type) || "private"];
     return `<tr>
-      <td data-label="رقم الطلب"><span class="request-id">${esc(reqCode(r.id))}</span></td>
+      <td data-label="رقم الطلب">
+        <span class="request-id">${esc(reqCode(r.id))}</span>
+        <div><small class="cell-date">${esc(fmtDate(r.created_at))}</small></div>
+      </td>
       <td data-label="المستشفى والموقع">
         <div class="cell-val">
-          <strong>${esc(r.hospital_name)}</strong>
+          <strong>${esc(r.hospital_name)} <small class="badge-soft">${esc(hTypeLabel)}</small></strong>
           ${h ? `<div class="cell-sub">
             <a href="${esc(safeUrl(h.location))}" target="_blank" rel="noopener">📍 الخريطة</a> •
             <a href="tel:${esc(h.phone)}" dir="ltr" class="ltr-inline">📞 ${esc(h.phone)}</a>
           </div>` : ""}
         </div>
       </td>
-      <td data-label="التصنيف والكمية">
+      <td data-label="التصنيف والسيارة">
         <div class="cell-val">
           <span>${icon} ${esc(WASTE[r.waste_type] || r.waste_type)} — <strong>${esc(r.quantity)} كجم</strong></span>
+          <small class="cell-date">${v.icon} ${esc(v.label)}${r.transport_company_name ? " • 🚚 " + esc(r.transport_company_name) : ""}</small>
           ${r.priority === "high" ? '<span class="tag-high">عاجل</span>' : ""}
-          ${r.notes ? `<span class="note-preview">${esc(r.notes)}</span>` : ""}
         </div>
       </td>
-      <td data-label="التوقيت"><small class="cell-date">${esc(fmtDate(r.created_at))}</small></td>
+      <td data-label="الفاتورة والخصم">
+        <div class="cell-val">
+          ${r.invoice_total !== null && r.invoice_total !== undefined
+            ? `<strong>${fmtMoney(r.invoice_total)}</strong>
+               ${Number(r.discount_amount || 0) > 0 ? `<small class="cell-discount">خصم ${fmtMoney(r.discount_amount)}</small>` : `<small class="cell-date">مدفوعة</small>`}`
+            : `<span class="cell-date">طلب سابق</span>`}
+        </div>
+      </td>
       <td data-label="الحالة"><span class="status status-${esc(r.status)}">${esc(STATUS[r.status] || r.status)}</span></td>
       <td data-label="إجراءات سريعة" class="td-actions">
         <div class="row-tools">
           ${next ? `<button type="button" class="button button-primary button-sm btn-step" data-step="${esc(r.id)}" data-to="${next.to}">${next.label}</button>` : ""}
           <select data-id="${esc(r.id)}" aria-label="تغيير الحالة">
-            ${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === r.status ? "selected" : ""}>${v}</option>`).join("")}
+            ${Object.entries(STATUS).map(([k, val]) => `<option value="${k}" ${k === r.status ? "selected" : ""}>${val}</option>`).join("")}
           </select>
           <button type="button" class="button button-secondary button-sm btn-icon" data-info="${esc(r.id)}" title="التفاصيل" aria-label="تفاصيل الطلب">👁️</button>
           <button type="button" class="button button-danger btn-icon" data-del="${esc(r.id)}" title="حذف" aria-label="حذف الطلب">🗑️</button>
@@ -165,10 +174,16 @@ function draw() {
 }
 
 async function updateStatus(id, newStatus) {
-  const { error } = await _supabase.from("requests").update({ status: newStatus }).eq("id", id);
-  if (error) return toast("تعذّر تحديث حالة الطلب", "error");
-  toast("تم تحديث الحالة إلى: " + (STATUS[newStatus] || newStatus), "success");
-  load(true);
+  try {
+    await apiFetch(`/api/requests/${encodeURIComponent(id)}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: newStatus })
+    });
+    toast("تم تحديث الحالة إلى: " + (STATUS[newStatus] || newStatus), "success");
+    await load(true);
+  } catch (err) {
+    toast(err.message, "error");
+  }
 }
 
 filter.addEventListener("change", draw);
@@ -189,15 +204,18 @@ body.addEventListener("click", async e => {
     const r = all.find(x => String(x.id) === infoBtn.dataset.info);
     if (!r) return;
     const h = hospitalMap[r.hospital_name] || {};
+    const v = VEHICLES[r.vehicle_type] || VEHICLES.small_van;
     $("ownerModalTitle").textContent = "تفاصيل الطلب — " + reqCode(r.id);
     $("ownerModalBody").innerHTML = `
       <div class="detail-grid">
-        <div class="detail-box"><span>المستشفى</span><strong>${esc(r.hospital_name)}</strong></div>
+        <div class="detail-box"><span>المستشفى (النوع)</span><strong>${esc(r.hospital_name)} (${HOSPITAL_TYPES[r.hospital_type || h.hospital_type || "private"]})</strong></div>
         <div class="detail-box"><span>رقم الهاتف</span><strong>${esc(h.phone || "—")}</strong></div>
         <div class="detail-box"><span>العنوان</span><strong>${esc(h.address || "—")}</strong></div>
-        <div class="detail-box"><span>الموقع الجغرافي</span><strong>${h.location ? `<a href="${esc(safeUrl(h.location))}" target="_blank">فتح الخريطة ↗</a>` : "—"}</strong></div>
-        <div class="detail-box"><span>نوع المخلفات</span><strong>${esc(WASTE[r.waste_type] || r.waste_type)}</strong></div>
-        <div class="detail-box"><span>الكمية والأولوية</span><strong>${esc(r.quantity)} كجم (${r.priority === "high" ? "عاجلة" : "عادية"})</strong></div>
+        <div class="detail-box"><span>سيارة النقل المطلوبة</span><strong>${v.icon} ${esc(v.label)}</strong></div>
+        <div class="detail-box"><span>نوع المخلفات والوزن</span><strong>${esc(WASTE[r.waste_type] || r.waste_type)} (${esc(r.quantity)} كجم)</strong></div>
+        <div class="detail-box"><span>الفاتورة المدفوعة</span><strong>${fmtMoney(r.invoice_total || 0)}</strong></div>
+        <div class="detail-box"><span>شركة النقل المنفذة</span><strong>${esc(r.transport_company_name || "بانتظار شركة نقل")}</strong></div>
+        <div class="detail-box"><span>الموقع الجغرافي</span><strong>${h.location ? `<a href="${esc(safeUrl(h.location))}" target="_blank" rel="noopener">فتح الخريطة ↗</a>` : "—"}</strong></div>
       </div>
       <div class="detail-box">
         <span>ملاحظات المستشفى</span>
@@ -210,11 +228,13 @@ body.addEventListener("click", async e => {
 
   const delBtn = e.target.closest("button[data-del]");
   if (delBtn) {
-    if (!confirm("هل أنت متأكد من حذف هذا الطلب نهائياً؟")) return;
-    const { error } = await _supabase.from("requests").delete().eq("id", delBtn.dataset.del);
-    if (error) return toast("تعذّر حذف الطلب", "error");
-    toast("تم حذف الطلب", "info");
-    load(true);
+    try {
+      await apiFetch(`/api/requests/${encodeURIComponent(delBtn.dataset.del)}`, { method: "DELETE" });
+      toast("تم حذف الطلب", "info");
+      await load(true);
+    } catch (err) {
+      toast(err.message, "error");
+    }
   }
 });
 
@@ -227,35 +247,24 @@ $("exportAllBtn").onclick = () => {
   if (!all.length) return toast("لا توجد بيانات لتصديرها", "warn");
   exportCSV(
     `EcoMed-All-Requests-${new Date().toISOString().slice(0, 10)}.csv`,
-    ["رقم الطلب", "المستشفى", "نوع المخلفات", "الكمية (كجم)", "الأولوية", "الحالة", "التوقيت", "ملاحظات"],
+    ["رقم الطلب", "المستشفى", "نوع المستشفى", "نوع المخلفات", "الكمية (كجم)", "نوع السيارة", "الفاتورة (ج.م)", "الحالة", "التوقيت"],
     all.map(r => [
       reqCode(r.id),
       r.hospital_name,
+      HOSPITAL_TYPES[r.hospital_type] || "خاص",
       WASTE[r.waste_type] || r.waste_type,
       r.quantity,
-      r.priority === "high" ? "عاجلة" : "عادية",
+      (VEHICLES[r.vehicle_type] || VEHICLES.small_van).label,
+      r.invoice_total || 0,
       STATUS[r.status] || r.status,
-      fmtDate(r.created_at),
-      r.notes || ""
+      fmtDate(r.created_at)
     ])
   );
 };
 
-// الاستماع اللحظي للطلبات الجديدة من المستشفيات (مع دعم التحديث الدوري كبديل آمن)
-try {
-  if (window.WebSocket && location.protocol.startsWith("http")) {
-    _supabase
-      .channel("owner-requests-live")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "requests" }, payload => {
-        toast(`طلب جديد من ${payload.new.hospital_name} (${payload.new.quantity} كجم)`, "warn", 5000);
-        load(true);
-      })
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "requests" }, () => load(true))
-      .on("postgres_changes", { event: "DELETE", schema: "public", table: "requests" }, () => load(true))
-      .subscribe();
-  }
-} catch (e) {
-  setInterval(() => load(true), 8000);
-}
-
-load();
+(async () => {
+  const me = await initPageSession("owner");
+  if (!me) return;
+  await load();
+  setInterval(() => load(true), 12000);
+})();

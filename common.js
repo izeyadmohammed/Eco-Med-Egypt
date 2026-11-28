@@ -1,4 +1,4 @@
-// common.js — الثيم + الحماية + الإشعارات + دوال مساعدة (يتحمّل في <head>)
+// common.js — الثيم + التحقق من الجلسة + الإشعارات + دوال مساعدة
 (function () {
   const root = document.documentElement;
   const sys = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
@@ -10,11 +10,6 @@ window.esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({
 }[c]));
 
 window.safeUrl = u => (/^https?:\/\//i.test(u || "") ? u : "#");
-
-window.getUser = () => {
-  try { return JSON.parse(localStorage.getItem("ecoMedUser")); }
-  catch { return null; }
-};
 
 window.WASTE = {
   glass: "زجاج طبي",
@@ -36,6 +31,28 @@ window.WASTE_ICONS = {
   general: "🗑️"
 };
 
+window.WASTE_RATES = {
+  infectious: 18,
+  sharps: 22,
+  pharmaceutical: 24,
+  chemical: 28,
+  glass: 12,
+  supplies: 14,
+  general: 10
+};
+
+window.VEHICLES = {
+  small_van: { label: "فان طبي سريع", icon: "🚐", baseFee: 150, capacity: "حتى 150 كجم" },
+  refrigerated: { label: "سيارة مبردة للمخلفات البيولوجية", icon: "❄️", baseFee: 300, capacity: "حتى 500 كجم" },
+  sealed_truck: { label: "شاحنة طبية مغلقة عالية الأمان", icon: "🚛", baseFee: 450, capacity: "حتى 1500 كجم" },
+  hazmat_heavy: { label: "شاحنة نقل ثقيل للمواد الخطرة", icon: "☣️", baseFee: 650, capacity: "حتى 5000 كجم" }
+};
+
+window.HOSPITAL_TYPES = {
+  government: "حكومي",
+  private: "خاص"
+};
+
 window.STATUS = {
   pending: "في انتظار النقل",
   transit: "قيد النقل",
@@ -54,7 +71,68 @@ window.fmtDate = iso => {
   } catch { return "—"; }
 };
 
-window.reqCode = id => "EM-" + String(id ?? "").slice(0, 6).toUpperCase();
+window.fmtMoney = n => {
+  const num = Number(n || 0);
+  return num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " ج.م";
+};
+
+window.reqCode = id => {
+  const s = String(id ?? "");
+  return "EM-" + s.replace(/^req-/, "").slice(0, 6).toUpperCase();
+};
+
+window.homeForRole = role => {
+  if (role === "owner") return "dashboard.html";
+  if (role === "transport") return "transport.html";
+  return "hospital.html";
+};
+
+window.apiFetch = async (url, options = {}) => {
+  const headers = {
+    "X-Requested-With": "EcoMed",
+    ...(options.body ? { "Content-Type": "application/json" } : {}),
+    ...(options.headers || {})
+  };
+  const res = await fetch(url, {
+    credentials: "same-origin",
+    ...options,
+    headers
+  });
+  let data = null;
+  try { data = await res.json(); } catch { data = null; }
+  if (!res.ok) {
+    const err = new Error((data && data.error) || "حدث خطأ في الاتصال بالخادم");
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+};
+
+// حساب الفاتورة على الواجهة للمعاينة الفورية (مطابق لحساب الخادم)
+window.previewInvoiceCalc = ({ wasteType, quantity, priority, vehicleType, hospitalType, discountPercent }) => {
+  const qty = Number(quantity) || 0;
+  if (qty <= 0) return null;
+  const rate = WASTE_RATES[wasteType] || 10;
+  const v = VEHICLES[vehicleType] || VEHICLES.small_van;
+  const wasteCost = Math.round(qty * rate * 100) / 100;
+  const vehicleFee = v.baseFee;
+  const urgencyFee = priority === "high" ? 200 : 0;
+  const subtotal = Math.round((wasteCost + vehicleFee + urgencyFee) * 100) / 100;
+  const actPct = Math.min(50, Math.max(0, Number(discountPercent) || 0));
+  const actDisc = Math.round(((subtotal * actPct) / 100) * 100) / 100;
+  const afterAct = Math.round((subtotal - actDisc) * 100) / 100;
+  const govPct = hospitalType === "government" ? 10 : 0;
+  const govDisc = Math.round(((afterAct * govPct) / 100) * 100) / 100;
+  const totalDiscount = Math.round((actDisc + govDisc) * 100) / 100;
+  const totalAmount = Math.max(50, Math.round((subtotal - totalDiscount) * 100) / 100);
+  return {
+    wasteCost, vehicleFee, urgencyFee, subtotal,
+    activityDiscountPercent: actPct, activityDiscountAmount: actDisc,
+    govSubsidyPercent: govPct, govSubsidyAmount: govDisc,
+    totalDiscount, totalAmount
+  };
+};
 
 // نظام إشعارات Toast احترافي
 window.toast = (msg, type = "info", duration = 3600) => {
@@ -90,21 +168,42 @@ window.exportCSV = (filename, headers, rows) => {
   toast("تم تحميل ملف التقرير بنجاح", "success");
 };
 
-// حماية الصفحة حسب الدور: <script src="common.js" data-role="owner">
-(function () {
-  const need = document.currentScript && document.currentScript.dataset.role;
-  if (!need) return;
-  const u = getUser();
-  if (!u || u.role !== need) {
-    location.replace(u ? (u.role === "owner" ? "dashboard.html" : "hospital.html") : "index.html");
+window.currentUser = null;
+
+window.initPageSession = async function (requiredRole) {
+  try {
+    const res = await apiFetch("/api/auth/me");
+    const u = res.user;
+    if (!u || (requiredRole && u.role !== requiredRole)) {
+      location.replace(u ? homeForRole(u.role) : "index.html");
+      return null;
+    }
+    window.currentUser = u;
+    const actions = document.querySelector(".topbar-actions");
+    if (actions && !actions.querySelector(".topbar-user")) {
+      const tag = document.createElement("span");
+      tag.className = "topbar-user";
+      const typeTag = u.role === "hospital"
+        ? ` (${HOSPITAL_TYPES[u.hospital_type] || "خاص"})`
+        : u.role === "transport"
+          ? " (شركة نقل)"
+          : "";
+      tag.innerHTML = `<span class="user-dot"></span><span>${esc(u.name)}${esc(typeTag)}</span>`;
+      actions.prepend(tag);
+    }
+    return u;
+  } catch {
+    if (requiredRole) {
+      location.replace("index.html");
+    }
+    return null;
   }
-})();
+};
 
 document.addEventListener("DOMContentLoaded", () => {
   const root = document.documentElement;
   const actions = document.querySelector(".topbar-actions");
 
-  // زر تبديل الوضع النهاري/الليلي
   if (!document.querySelector(".theme-toggle")) {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -123,20 +222,10 @@ document.addEventListener("DOMContentLoaded", () => {
     actions ? actions.prepend(btn) : document.body.appendChild(btn);
   }
 
-  // عرض اسم المستخدم وشارته في الهيدر
-  const u = getUser();
-  if (u && actions) {
-    const tag = document.createElement("span");
-    tag.className = "topbar-user";
-    tag.innerHTML = `<span class="user-dot"></span><span>${esc(u.name)}</span>`;
-    actions.prepend(tag);
-  }
-
-  // زر تسجيل الخروج
   const out = document.querySelector("#logoutBtn");
   if (out) {
-    out.onclick = () => {
-      localStorage.removeItem("ecoMedUser");
+    out.onclick = async () => {
+      try { await apiFetch("/api/auth/logout", { method: "POST" }); } catch {}
       location.href = "index.html";
     };
   }

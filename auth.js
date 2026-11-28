@@ -1,18 +1,16 @@
-// تسجيل الدخول وإنشاء حساب مستشفى
-const ADMIN_PHONE = "01126346329";
-const ADMIN_PASSWORD = "66112009";
-
+// auth.js — تسجيل الدخول + إنشاء حساب مستشفى (حكومي/خاص) + بوابة تسجيل شركات النقل
 const loginForm = document.querySelector("#loginForm");
 const registerForm = document.querySelector("#registerForm");
+const transportRegisterForm = document.querySelector("#transportRegisterForm");
 const msg = document.querySelector("#message");
+const trMsg = document.querySelector("#trMessage");
 
-function showMsg(text, isError) {
-  msg.textContent = text;
-  msg.classList.toggle("error", !!isError);
+function showMsg(el, text, isError) {
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle("error", !!isError);
 }
-function homeFor(u) { return u.role === "owner" ? "dashboard.html" : "hospital.html"; }
 
-// زر إظهار/إخفاء كلمة المرور
 const togglePass = document.querySelector("#togglePass");
 if (togglePass) {
   togglePass.addEventListener("click", () => {
@@ -23,11 +21,31 @@ if (togglePass) {
   });
 }
 
-// زر تحديد الموقع الحالي GPS في صفحة التسجيل
+// تبديل التبويبات في صفحة التسجيل (مستشفى / شركة نقل)
+const tabHospital = document.querySelector("#tabHospital");
+const tabTransport = document.querySelector("#tabTransport");
+if (tabHospital && tabTransport && registerForm && transportRegisterForm) {
+  const switchTab = (mode) => {
+    const isHosp = mode === "hospital";
+    tabHospital.classList.toggle("active", isHosp);
+    tabTransport.classList.toggle("active", !isHosp);
+    tabHospital.setAttribute("aria-selected", String(isHosp));
+    tabTransport.setAttribute("aria-selected", String(!isHosp));
+    registerForm.hidden = !isHosp;
+    transportRegisterForm.hidden = isHosp;
+  };
+  tabHospital.addEventListener("click", () => switchTab("hospital"));
+  tabTransport.addEventListener("click", () => switchTab("transport"));
+  if (new URLSearchParams(location.search).get("type") === "transport") {
+    switchTab("transport");
+  }
+}
+
+// تحديد الموقع الجغرافي GPS
 const detectGpsBtn = document.querySelector("#detectGpsBtn");
-if (detectGpsBtn) {
+if (detectGpsBtn && registerForm) {
   detectGpsBtn.addEventListener("click", () => {
-    if (!navigator.geolocation) return showMsg("المتصفح لا يدعم تحديد الموقع الجغرافي.", true);
+    if (!navigator.geolocation) return showMsg(msg, "المتصفح لا يدعم تحديد الموقع الجغرافي.", true);
     detectGpsBtn.disabled = true;
     detectGpsBtn.textContent = "⏳";
     navigator.geolocation.getCurrentPosition(
@@ -41,141 +59,177 @@ if (detectGpsBtn) {
       () => {
         detectGpsBtn.disabled = false;
         detectGpsBtn.textContent = "📍 موقعي";
-        showMsg("تعذّر الوصول للموقع. تأكد من تفعيل الـ GPS أو الصق الرابط يدوياً.", true);
+        showMsg(msg, "تعذّر الوصول للموقع. تأكد من تفعيل الـ GPS أو الصق الرابط يدوياً.", true);
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
   });
 }
 
+function readFileBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = e => resolve(e.target.result);
+    reader.onerror = () => reject(new Error("فشل قراءة الملف"));
+    reader.readAsDataURL(file);
+  });
+}
+
+// تسجيل الدخول وإعداد الإدارة لأول تشغيل
 if (loginForm) {
-  const already = getUser();
-  if (already) location.replace(homeFor(already));
+  (async () => {
+    try {
+      const me = await apiFetch("/api/auth/me");
+      if (me && me.user) {
+        location.replace(homeForRole(me.user.role));
+        return;
+      }
+    } catch {}
+
+    try {
+      const status = await apiFetch("/api/auth/bootstrap-status");
+      const box = document.getElementById("adminSetupBox");
+      if (box && status.needsAdminSetup) {
+        box.hidden = false;
+      }
+    } catch {}
+  })();
+
+  const adminClaimForm = document.getElementById("adminClaimForm");
+  if (adminClaimForm) {
+    adminClaimForm.addEventListener("submit", async e => {
+      e.preventDefault();
+      const btn = adminClaimForm.querySelector("button[type=submit]");
+      const claimMsg = document.getElementById("adminClaimMsg");
+      btn.disabled = true;
+      showMsg(claimMsg, "جاري تفعيل حساب الإدارة...");
+      try {
+        const res = await apiFetch("/api/auth/admin-claim", {
+          method: "POST",
+          body: JSON.stringify({
+            phone: document.getElementById("adminClaimPhone").value.trim(),
+            password: document.getElementById("adminClaimPass").value
+          })
+        });
+        toast("تم تفعيل حساب الإدارة بنجاح", "success");
+        location.href = homeForRole(res.user.role);
+      } catch (err) {
+        showMsg(claimMsg, err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
 
   loginForm.addEventListener("submit", async e => {
     e.preventDefault();
     const btn = loginForm.querySelector("button[type=submit]");
-    const phone = loginForm.phone.value.trim();
-    const password = loginForm.password.value;
     btn.disabled = true;
-    showMsg("جاري التحقق من البيانات...");
+    showMsg(msg, "جاري التحقق من البيانات...");
     try {
-      let user;
-      if (phone === ADMIN_PHONE && password === ADMIN_PASSWORD) {
-        user = { phone, name: "إدارة النظام", role: "owner" };
-      } else {
-        const { data, error } = await _supabase
-          .from("hospitals")
-          .select("*")
-          .eq("phone", phone)
-          .eq("password", password)
-          .maybeSingle();
-        if (error) throw error;
-        if (!data) return showMsg("رقم الهاتف أو كلمة المرور غير صحيحة.", true);
-        if (data.status !== "approved") return showMsg("حساب المستشفى لا يزال قيد المراجعة والتفعيل من الإدارة.", true);
-        user = {
-          id: data.id,
-          phone: data.phone,
-          name: data.hospital_name,
-          address: data.address,
-          location: data.location,
-          role: "hospital"
-        };
-      }
-      localStorage.setItem("ecoMedUser", JSON.stringify(user));
-      location.href = homeFor(user);
+      const res = await apiFetch("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({
+          phone: loginForm.phone.value.trim(),
+          password: loginForm.password.value
+        })
+      });
+      location.href = homeForRole(res.user.role);
     } catch (err) {
-      console.error(err);
-      showMsg("مشكلة في الاتصال بالخادم. حاول مرة أخرى.", true);
+      showMsg(msg, err.message, true);
     } finally {
       btn.disabled = false;
     }
   });
 }
 
+// تسجيل مستشفى (حكومي / خاص)
 if (registerForm) {
   registerForm.addEventListener("submit", async e => {
     e.preventDefault();
     const btn = registerForm.querySelector("button[type=submit]");
-    const f = registerForm;
-    const fileInput = f.taxRegistry;
-    
-    if (!fileInput.files || !fileInput.files[0]) {
-      return showMsg("يرجى رفع صوره السجل الضريبي.", true);
-    }
+    const fileInput = registerForm.taxRegistry;
+    const hospitalType = document.getElementById("hospitalType").value;
 
+    if (!hospitalType) {
+      return showMsg(msg, "يرجى اختيار نوع المستشفى (حكومي أو خاص).", true);
+    }
+    if (!fileInput.files || !fileInput.files[0]) {
+      return showMsg(msg, "يرجى رفع صورة السجل الضريبي.", true);
+    }
     const file = fileInput.files[0];
     if (file.size > 5 * 1024 * 1024) {
-      return showMsg("حجم الصورة كبير جداً. الحد الأقصى هو 5 ميجابايت.", true);
+      return showMsg(msg, "حجم الصورة كبير جداً. الحد الأقصى هو 5 ميجابايت.", true);
     }
 
     btn.disabled = true;
-    showMsg("جاري قراءة الملف ورفع البيانات...");
-
-    const reader = new FileReader();
-    reader.onload = async function(event) {
-      const base64Image = event.target.result;
-      const row = {
-        hospital_name: f.hospitalName.value.trim(),
-        phone: f.phone.value.trim(),
-        password: f.password.value,
-        address: f.address.value.trim(),
-        location: f.location.value.trim(),
-        tax_registry: base64Image,
-        status: "pending"
-      };
-
-      if (row.phone === ADMIN_PHONE) {
-        btn.disabled = false;
-        return showMsg("رقم الهاتف هذا غير متاح للتسجيل.", true);
-      }
-      if (!/^01[0125][0-9]{8}$/.test(row.phone)) {
-        btn.disabled = false;
-        return showMsg("أدخل رقم هاتف مصري صحيح مكون من 11 رقم.", true);
-      }
-      if (!/^https?:\/\//i.test(row.location)) {
-        btn.disabled = false;
-        return showMsg("رابط الموقع يجب أن يبدأ بـ https://", true);
-      }
-
-      try {
-        const byPhone = await _supabase.from("hospitals").select("id").eq("phone", row.phone).limit(1);
-        if (byPhone.error) throw byPhone.error;
-        if (byPhone.data.length) {
-          btn.disabled = false;
-          return showMsg("رقم الهاتف مسجّل بالفعل لمستشفى أخرى.", true);
-        }
-
-        const byName = await _supabase.from("hospitals").select("id").eq("hospital_name", row.hospital_name).limit(1);
-        if (byName.error) throw byName.error;
-        if (byName.data.length) {
-          btn.disabled = false;
-          return showMsg("اسم المستشفى مسجّل بالفعل.", true);
-        }
-
-        // إدخال البيانات في جدول hospitals
-        const { error } = await _supabase.from("hospitals").insert([row]);
-        if (error) {
-          // عرض الخطأ البرمجي الحقيقي القادم من Supabase لتشخيصه بدقة
-          console.error("Supabase Insert Error:", error);
-          throw new Error(error.message || error.details || "خطأ غير معروف في قاعدة البيانات");
-        }
-
-        showMsg("تم إنشاء الحساب بنجاح! في انتظار موافقة الإدارة لتفعيله.");
-        toast("تم إرسال طلب تسجيل المستشفى", "success");
-        registerForm.reset();
-      } catch (err) {
-        console.error("Registration Exception:", err);
-        // عرض رسالة الخطأ الحقيقية للمستخدم على الشاشة
-        showMsg("خطأ أثناء التسجيل: " + (err.message || JSON.stringify(err)), true);
-      } finally {
-        btn.disabled = false;
-      }
-    };
-    reader.onerror = () => {
+    showMsg(msg, "جاري قراءة الملف وإرسال الطلب...");
+    try {
+      const base64Image = await readFileBase64(file);
+      const res = await apiFetch("/api/auth/register-hospital", {
+        method: "POST",
+        body: JSON.stringify({
+          hospital_name: registerForm.hospitalName.value.trim(),
+          hospital_type: hospitalType,
+          phone: registerForm.phone.value.trim(),
+          password: registerForm.password.value,
+          address: registerForm.address.value.trim(),
+          location: registerForm.location.value.trim(),
+          tax_registry: base64Image
+        })
+      });
+      showMsg(msg, res.message);
+      toast("تم إرسال طلب تسجيل المستشفى بنجاح", "success");
+      registerForm.reset();
+    } catch (err) {
+      showMsg(msg, err.message, true);
+    } finally {
       btn.disabled = false;
-      showMsg("فشل قراءة ملف الصورة.", true);
-    };
-    reader.readAsDataURL(file);
+    }
+  });
+}
+
+// تسجيل شركة نقل
+if (transportRegisterForm) {
+  transportRegisterForm.addEventListener("submit", async e => {
+    e.preventDefault();
+    const btn = transportRegisterForm.querySelector("button[type=submit]");
+    const fleet = Array.from(document.querySelectorAll('#fleetChecks input[name="fleet"]:checked')).map(c => c.value);
+    if (!fleet.length) {
+      return showMsg(trMsg, "اختر نوع سيارة واحد على الأقل من أسطول الشركة.", true);
+    }
+
+    const docInput = document.getElementById("trLicenseDoc");
+    let licenseDoc = null;
+    if (docInput.files && docInput.files[0]) {
+      if (docInput.files[0].size > 5 * 1024 * 1024) {
+        return showMsg(trMsg, "حجم صورة الترخيص كبير جداً (الحد الأقصى 5 ميجابايت).", true);
+      }
+      licenseDoc = await readFileBase64(docInput.files[0]);
+    }
+
+    btn.disabled = true;
+    showMsg(trMsg, "جاري تسجيل شركة النقل...");
+    try {
+      const res = await apiFetch("/api/auth/register-transport", {
+        method: "POST",
+        body: JSON.stringify({
+          company_name: document.getElementById("trCompanyName").value.trim(),
+          phone: document.getElementById("trPhone").value.trim(),
+          address: document.getElementById("trAddress").value.trim(),
+          license_number: document.getElementById("trLicenseNumber").value.trim(),
+          fleet_types: fleet,
+          license_doc: licenseDoc,
+          password: document.getElementById("trPassword").value
+        })
+      });
+      showMsg(trMsg, res.message);
+      toast("تم إرسال طلب تسجيل شركة النقل", "success");
+      transportRegisterForm.reset();
+    } catch (err) {
+      showMsg(trMsg, err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
   });
 }

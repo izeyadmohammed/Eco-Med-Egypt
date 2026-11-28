@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Eco Med Egypt | لوحة المستشفى</title>
 <link rel="stylesheet" href="style.css">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="supabase-config.js"></script>
-<script src="common.js" data-role="hospital"></script>
+<script src="common.js"></script>
 </head>
 <body>
 <header class="topbar">
@@ -17,6 +15,8 @@
   </a>
   <div class="topbar-actions">
     <span class="live-badge" title="تحديث تلقائي للبيانات">مباشر</span>
+    <button id="openPayBtn" class="button button-primary button-sm" type="button">💳 شحن الرصيد</button>
+    <button id="openTxBtn" class="button button-secondary button-sm" type="button">📜 المعاملات</button>
     <button id="exportHospitalBtn" class="button button-secondary button-sm" type="button">📥 تصدير تقريري</button>
     <button id="logoutBtn" class="button button-secondary button-sm" type="button">خروج</button>
   </div>
@@ -25,10 +25,43 @@
 <main class="page">
   <section class="welcome">
     <div>
+      <div class="welcome-meta">
+        <span id="hospTypeBadge" class="status status-arrived">🏥 مستشفى</span>
+        <span id="hospDiscountBadge" class="status status-closed" hidden>🏆 خصم النشاط</span>
+      </div>
       <h1 id="welcomeTitle">أهلاً بك</h1>
-      <p>سجّل طلبات التخلص الآمن من المخلفات الطبية وتابع مسارها حتى إصدار إيصال المعالجة.</p>
+      <p>سجّل طلبات التخلص الآمن، اختر نوع سيارة النقل، وتابع فاتورتك ورصيد المحفظة وخصومات المستشفيات الأكثر نشاطاً.</p>
     </div>
     <div class="welcome-symbol">🏥</div>
+  </section>
+
+  <!-- بطاقة المحفظة + مكافأة المستشفيات الأكثر طلباً -->
+  <section class="wallet-discount-grid">
+    <div class="panel wallet-panel" style="margin-bottom:0">
+      <div class="section-heading" style="margin-bottom:8px">
+        <h2>💳 المحفظة الإلكترونية</h2>
+        <span class="badge-soft">خصم تلقائي عند الطلب</span>
+      </div>
+      <div class="wallet-balance-row">
+        <div>
+          <span class="stat-label">الرصيد المتاح داخل الموقع</span>
+          <div class="wallet-amount" id="walletBalance">0.00 ج.م</div>
+        </div>
+        <div class="wallet-actions">
+          <button type="button" id="topupInstaBtn" class="button button-primary button-sm">⚡ شحن عبر InstaPay</button>
+          <button type="button" id="topupVisaBtn" class="button button-secondary button-sm">💳 شحن بـ Visa</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel discount-panel" style="margin-bottom:0">
+      <div class="section-heading" style="margin-bottom:8px">
+        <h2>🏆 خصومات أكثر المستشفيات طلباً</h2>
+        <span id="myRankBadge" class="status status-pending">جاري الحساب...</span>
+      </div>
+      <p id="discountExplain" class="discount-explain">المركز الأول يحصل على خصم 20%، الثاني 10%، والثالث 5% تلقائياً على جميع الفواتير.</p>
+      <div id="miniLeaderboard" class="mini-leaderboard"></div>
+    </div>
   </section>
 
   <section class="stats">
@@ -40,7 +73,7 @@
     <div class="stat-card">
       <div class="stat-top"><span class="stat-label">في انتظار النقل</span><span class="stat-icon">⏳</span></div>
       <strong id="myPending">0</strong>
-      <span class="stat-sub">بانتظار سيارة الجمع</span>
+      <span class="stat-sub">بانتظار شركة النقل</span>
     </div>
     <div class="stat-card">
       <div class="stat-top"><span class="stat-label">قيد النقل / المعالجة</span><span class="stat-icon">🚚</span></div>
@@ -60,42 +93,63 @@
       <form id="requestForm">
         <label for="wasteType">تصنيف المخلفات الطبية</label>
         <select id="wasteType" required>
-          <option value="infectious">☣️ مخلفات معدية (أكياس حمراء)</option>
-          <option value="sharps">💉 أدوات حادة ملوثة (صناديق أمان)</option>
-          <option value="pharmaceutical">💊 أدوية منتهية الصلاحية</option>
-          <option value="chemical">⚗️ مخلفات كيميائية ومعملية</option>
-          <option value="glass">🧪 زجاج طبي مكسور</option>
-          <option value="supplies">🩺 مستلزمات طبية مستهلكة</option>
+          <option value="infectious">☣️ مخلفات معدية (18 ج.م/كجم)</option>
+          <option value="sharps">💉 أدوات حادة ملوثة (22 ج.م/كجم)</option>
+          <option value="pharmaceutical">💊 أدوية منتهية الصلاحية (24 ج.م/كجم)</option>
+          <option value="chemical">⚗️ مخلفات كيميائية ومعملية (28 ج.م/كجم)</option>
+          <option value="glass">🧪 زجاج طبي مكسور (12 ج.م/كجم)</option>
+          <option value="supplies">🩺 مستلزمات طبية مستهلكة (14 ج.م/كجم)</option>
+        </select>
+
+        <label for="vehicleType">نوع سيارة النقل المطلوبة</label>
+        <select id="vehicleType" required>
+          <option value="small_van">🚐 فان طبي سريع (حتى 150 كجم — 150 ج.م)</option>
+          <option value="refrigerated">❄️ سيارة مبردة للمخلفات البيولوجية (حتى 500 كجم — 300 ج.م)</option>
+          <option value="sealed_truck">🚛 شاحنة طبية مغلقة عالية الأمان (حتى 1500 كجم — 450 ج.م)</option>
+          <option value="hazmat_heavy">☣️ شاحنة نقل ثقيل للمواد الخطرة (حتى 5000 كجم — 650 ج.م)</option>
         </select>
 
         <div class="form-row">
           <div>
             <label for="quantity">الكمية التقديرية (كجم)</label>
-            <input id="quantity" type="number" min="0.1" step="0.1" placeholder="مثال: 15.5" required>
+            <input id="quantity" type="number" min="0.1" step="0.1" value="10" placeholder="مثال: 15.5" required>
           </div>
           <div>
             <label for="priority">درجة الأولوية</label>
             <select id="priority">
               <option value="normal">عادية</option>
-              <option value="high">🔴 عاجلة (سحب فوري)</option>
+              <option value="high">🔴 عاجلة (+200 ج.م)</option>
             </select>
           </div>
         </div>
 
         <label for="notes">ملاحظات إضافية (اختياري)</label>
-        <textarea id="notes" rows="3" placeholder="رقم المبنى، اسم مسؤول التسليم، أو تعليمات خاصة..."></textarea>
+        <textarea id="notes" rows="2" placeholder="رقم المبنى، اسم مسؤول التسليم، أو تعليمات خاصة..."></textarea>
 
-        <button class="button button-primary" type="submit">إرسال طلب النقل</button>
+        <!-- معاينة الفاتورة الفورية -->
+        <div id="invoicePreviewBox" class="invoice-preview" aria-live="polite">
+          <div class="invoice-head">
+            <strong>🧾 ملخص الفاتورة التقديرية</strong>
+            <span id="invoiceBalanceTag" class="badge-soft"></span>
+          </div>
+          <div id="invoiceLines" class="invoice-lines"></div>
+          <div id="invoiceInsufficientWarn" class="invoice-warn" hidden>
+            <span>⚠️ رصيد المحفظة غير كافٍ لسداد الفاتورة.</span>
+            <button type="button" id="quickChargeFromForm" class="button button-secondary button-sm">شحن الرصيد الآن</button>
+          </div>
+        </div>
+
+        <button class="button button-primary" type="submit">تأكيد الطلب وخصم الفاتورة من الرصيد</button>
         <p id="formMessage" class="form-message" role="alert"></p>
       </form>
     </div>
 
     <div class="panel">
       <div class="section-heading">
-        <h2>📦 سجل طلباتي</h2>
+        <h2>📦 سجل طلباتي والفواتير</h2>
       </div>
       <div class="toolbar">
-        <input type="search" id="searchInput" placeholder="ابحث برقم الطلب أو الملاحظات...">
+        <input type="search" id="searchInput" placeholder="ابحث برقم الطلب أو نوع السيارة أو الملاحظات...">
         <select id="statusFilter" aria-label="تصفية حسب الحالة">
           <option value="all">كل الحالات</option>
           <option value="pending">في انتظار النقل</option>
@@ -112,7 +166,8 @@
             <tr>
               <th>رقم الطلب</th>
               <th>التصنيف والكمية</th>
-              <th>تاريخ الطلب</th>
+              <th>السيارة والشركة</th>
+              <th>الفاتورة</th>
               <th>حالة المسار</th>
               <th>التفاصيل</th>
             </tr>
@@ -126,18 +181,86 @@
   <footer class="footer">© 2026 Eco Med Egypt — منظومة الإدارة الذكية للمخلفات الطبية</footer>
 </main>
 
-<!-- نافذة تفاصيل الطلب وإيصال التسليم -->
+<!-- نافذة تفاصيل الطلب والفاتورة وإيصال التسليم -->
 <div id="detailModal" class="modal-backdrop" hidden>
   <div class="modal-card">
     <div class="modal-header">
-      <h3 id="modalTitle">تفاصيل الطلب</h3>
-      <button type="button" class="modal-close" id="closeModalBtn">✕</button>
+      <h3 id="modalTitle">تفاصيل الطلب والفاتورة</h3>
+      <button type="button" class="modal-close" id="closeModalBtn" aria-label="إغلاق">✕</button>
     </div>
     <div id="printManifestArea"></div>
     <div class="modal-actions">
-      <button type="button" class="button button-primary" style="flex:1" onclick="window.print()">🖨️ طباعة إيصال التسليم</button>
-      <button type="button" class="button button-secondary" id="cancelPendingBtn" hidden>إلغاء الطلب</button>
+      <button type="button" class="button button-primary" style="flex:1" onclick="window.print()">🖨️ طباعة الفاتورة والإيصال</button>
+      <button type="button" class="button button-secondary" id="cancelPendingBtn" hidden>إلغاء الطلب واسترداد المبلغ</button>
     </div>
+  </div>
+</div>
+
+<!-- بوابة الدفع الإلكتروني (InstaPay & Visa) -->
+<div id="paymentModal" class="modal-backdrop" hidden>
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3>💳 بوابة الدفع الإلكتروني — شحن الرصيد</h3>
+      <button type="button" class="modal-close" id="closePayModal" aria-label="إغلاق">✕</button>
+    </div>
+
+    <div class="mode-tabs" role="tablist" aria-label="وسيلة الدفع">
+      <button type="button" role="tab" id="payTabInsta" class="mode-tab active" aria-selected="true">⚡ InstaPay (إنستاباي)</button>
+      <button type="button" role="tab" id="payTabVisa" class="mode-tab" aria-selected="false">💳 بطاقة Visa / Mastercard</button>
+    </div>
+
+    <form id="paymentForm">
+      <label for="payAmount">مبلغ الشحن (ج.م)</label>
+      <div class="amount-chips">
+        <button type="button" class="amount-chip" data-amt="500">500 ج.م</button>
+        <button type="button" class="amount-chip" data-amt="1000">1,000 ج.م</button>
+        <button type="button" class="amount-chip" data-amt="2500">2,500 ج.م</button>
+        <button type="button" class="amount-chip" data-amt="5000">5,000 ج.م</button>
+      </div>
+      <input id="payAmount" type="number" min="50" max="100000" step="10" value="1000" required>
+
+      <div id="instapayFields">
+        <div class="instapay-receiver">
+          <span>حساب الاستقبال الرسمي للمنصة:</span>
+          <strong dir="ltr">ecomed.egypt@instapay</strong>
+        </div>
+        <label for="instapayHandle">عنوان InstaPay الخاص بك أو رقم الهاتف المسجّل</label>
+        <input id="instapayHandle" type="text" dir="ltr" placeholder="hospital@instapay أو 010XXXXXXXX" required>
+      </div>
+
+      <div id="visaFields" hidden>
+        <label for="cardHolder">اسم حامل البطاقة</label>
+        <input id="cardHolder" type="text" placeholder="الاسم كما يظهر على البطاقة">
+
+        <label for="cardNumber">رقم البطاقة (Visa / Mastercard)</label>
+        <input id="cardNumber" type="text" inputmode="numeric" maxlength="19" dir="ltr" placeholder="4111 1111 1111 1111">
+
+        <div class="form-row">
+          <div>
+            <label for="cardExpiry">تاريخ الانتهاء</label>
+            <input id="cardExpiry" type="text" maxlength="5" dir="ltr" placeholder="12/29">
+          </div>
+          <div>
+            <label for="cardCvv">رمز الأمان CVV</label>
+            <input id="cardCvv" type="password" inputmode="numeric" maxlength="4" dir="ltr" placeholder="123">
+          </div>
+        </div>
+      </div>
+
+      <button type="submit" class="button button-primary">تأكيد الدفع وشحن الرصيد فوراً</button>
+      <p id="payMessage" class="form-message" role="alert"></p>
+    </form>
+  </div>
+</div>
+
+<!-- سجل معاملات المحفظة -->
+<div id="txModal" class="modal-backdrop" hidden>
+  <div class="modal-card" style="max-width:620px;">
+    <div class="modal-header">
+      <h3>📜 سجل معاملات المحفظة</h3>
+      <button type="button" class="modal-close" id="closeTxModal" aria-label="إغلاق">✕</button>
+    </div>
+    <div id="txList" class="tx-list"></div>
   </div>
 </div>
 

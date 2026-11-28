@@ -5,8 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Eco Med Egypt | تسجيل الدخول</title>
 <link rel="stylesheet" href="style.css">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="supabase-config.js"></script>
 <script src="common.js"></script>
 </head>
 <body class="auth">
@@ -16,12 +14,12 @@
     <span><strong>Eco Med</strong><small>EGYPT</small></span>
   </div>
   <h2>من المستشفى إلى المعالجة الآمنة</h2>
-  <p>منصة ذكية لتنظيم وتتبع التخلص الآمن من المخلفات الطبية في مصر لحظة بلحظة وبإيصالات رقمية موثقة.</p>
+  <p>منصة ذكية لتنظيم وتتبع التخلص الآمن من المخلفات الطبية في مصر بمحفظة إلكترونية، بوابة دفع إنستاباي وفيزا، وشبكة شركات نقل معتمدة.</p>
   <ol class="flow">
-    <li>تسجيل طلب التخلص وتحديد النوع والوزن</li>
-    <li>استلام الشحنة وبدء النقل الآمن</li>
-    <li>الوصول لمنشأة المعالجة المعتمدة</li>
-    <li>إغلاق الطلب وإصدار شهادة التخلص</li>
+    <li>تسجيل المستشفى (حكومي / خاص) أو شركة النقل المعتمدة</li>
+    <li>شحن الرصيد إلكترونياً عبر InstaPay أو بطاقة Visa</li>
+    <li>اختيار نوع السيارة وحساب الفاتورة بخصم المستشفيات الأكثر نشاطاً</li>
+    <li>تتبع الشحنة مع شركة النقل وإصدار شهادة التخلص</li>
   </ol>
 </aside>
 
@@ -46,7 +44,21 @@
       <button class="button button-primary" type="submit">دخول إلى المنصة</button>
       <p id="message" class="form-message" role="alert"></p>
     </form>
-    <p class="auth-switch">مستشفى جديدة؟ <a href="register.html">إنشاء حساب مستشفى</a></p>
+
+    <div id="adminSetupBox" class="admin-setup-box" hidden>
+      <h3>🛡️ تفعيل حساب مدير النظام (أول تشغيل)</h3>
+      <p>لم يتم تعيين كلمة مرور الإدارة بعد. عيّن رقم الهاتف وكلمة المرور للوحة التحكم المركزية:</p>
+      <form id="adminClaimForm">
+        <label for="adminClaimPhone">رقم هاتف الإدارة</label>
+        <input id="adminClaimPhone" type="tel" pattern="^01[0125][0-9]{8}$" placeholder="011XXXXXXXX" required>
+        <label for="adminClaimPass">كلمة مرور الإدارة (6 أحرف على الأقل)</label>
+        <input id="adminClaimPass" type="password" minlength="6" placeholder="••••••" required>
+        <button class="button button-secondary" type="submit">إنشاء وتفعيل حساب الإدارة</button>
+        <p id="adminClaimMsg" class="form-message" role="alert"></p>
+      </form>
+    </div>
+
+    <p class="auth-switch">حساب جديد؟ <a href="register.html">تسجيل مستشفى أو شركة نقل</a></p>
   </div>
 </main>
 <script src="auth.js"></script>

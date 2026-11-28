@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Eco Med Egypt | لوحة تحكم المالك</title>
 <link rel="stylesheet" href="style.css">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="supabase-config.js"></script>
-<script src="common.js" data-role="owner"></script>
+<script src="common.js"></script>
 </head>
 <body>
 <header class="topbar">
@@ -17,7 +15,7 @@
   </a>
   <div class="topbar-actions">
     <span class="live-badge" title="تحديث لحظي">مباشر</span>
-    <a href="admin.html" class="button button-secondary button-sm">🏥 المستشفيات <span id="pendingHospBadge" class="tag-high" hidden>0</span></a>
+    <a href="admin.html" class="button button-secondary button-sm">🏥 المستشفيات وشركات النقل <span id="pendingHospBadge" class="tag-high" hidden>0</span></a>
     <a href="presentation.html" class="button button-secondary button-sm">📊 العرض التقديمي</a>
     <button id="exportAllBtn" class="button button-secondary button-sm" type="button">📥 تصدير CSV</button>
     <button id="logoutBtn" class="button button-secondary button-sm" type="button">خروج</button>
@@ -28,7 +26,7 @@
   <section class="welcome">
     <div>
       <h1>مركز القيادة والمتابعة</h1>
-      <p>إدارة شاملة لطلبات نقل المخلفات الطبية من جميع المستشفيات، وتحليل الأوزان والعمليات لحظياً.</p>
+      <p>إدارة شاملة لطلبات نقل المخلفات الطبية، متابعة نوع السيارة والفواتير والخصومات، وشبكة شركات النقل.</p>
     </div>
     <div class="welcome-symbol">♻</div>
   </section>
@@ -37,7 +35,7 @@
     <div class="stat-card">
       <div class="stat-top"><span class="stat-label">إجمالي الطلبات</span><span class="stat-icon">📦</span></div>
       <strong id="totalRequests">0</strong>
-      <span class="stat-sub">من <span id="activeHospCount">0</span> مستشفى</span>
+      <span class="stat-sub">من <span id="activeHospCount">0</span> مستشفى مفعّل</span>
     </div>
     <div class="stat-card">
       <div class="stat-top"><span class="stat-label">في انتظار النقل</span><span class="stat-icon">⏳</span></div>
@@ -50,20 +48,20 @@
       <span class="stat-sub"><span id="completedCount">0</span> مكتملة</span>
     </div>
     <div class="stat-card stat-card-accent">
-      <div class="stat-top"><span class="stat-label">إجمالي الأوزان المعالجة</span><span class="stat-icon">⚖️</span></div>
-      <strong><span id="totalWeight">0</span> <small>كجم</small></strong>
-      <span class="stat-sub">إجمالي الكميات المسجلة</span>
+      <div class="stat-top"><span class="stat-label">إجمالي الفواتير المحصلة</span><span class="stat-icon">💳</span></div>
+      <strong id="totalRevenue">0 ج.م</strong>
+      <span class="stat-sub">إجمالي الأوزان: <span id="totalWeight">0</span> كجم</span>
     </div>
   </section>
 
-  <!-- التحليلات البيانية -->
+  <!-- التحليلات البيانية وترتيب خصومات المستشفيات -->
   <section class="analytics-grid">
     <div class="panel" style="margin-bottom:0">
       <div class="section-heading"><h2>📊 توزيع الأوزان حسب نوع المخلفات</h2></div>
       <div id="wasteChart" class="bar-list"></div>
     </div>
     <div class="panel" style="margin-bottom:0">
-      <div class="section-heading"><h2>🏆 أكثر المستشفيات نشاطاً (بالكجم)</h2></div>
+      <div class="section-heading"><h2>🏆 المستشفيات الأكثر طلباً (ونسبة الخصم)</h2></div>
       <div id="hospitalChart" class="bar-list"></div>
     </div>
   </section>
@@ -74,7 +72,7 @@
     </div>
 
     <div class="toolbar">
-      <input type="search" id="searchInput" placeholder="ابحث باسم المستشفى، رقم الطلب، أو الملاحظات...">
+      <input type="search" id="searchInput" placeholder="ابحث باسم المستشفى، رقم الطلب، أو نوع السيارة...">
       <select id="priorityFilter" aria-label="تصفية حسب الأولوية">
         <option value="all">كل الأولويات</option>
         <option value="high">🔴 العاجلة فقط</option>
@@ -96,8 +94,8 @@
           <tr>
             <th>رقم الطلب</th>
             <th>المستشفى والموقع</th>
-            <th>التصنيف والكمية</th>
-            <th>التوقيت</th>
+            <th>التصنيف والسيارة</th>
+            <th>الفاتورة والخصم</th>
             <th>الحالة</th>
             <th>إجراءات سريعة</th>
           </tr>
@@ -115,7 +113,7 @@
   <div class="modal-card">
     <div class="modal-header">
       <h3 id="ownerModalTitle">تفاصيل الطلب</h3>
-      <button type="button" class="modal-close" id="closeOwnerModal">✕</button>
+      <button type="button" class="modal-close" id="closeOwnerModal" aria-label="إغلاق">✕</button>
     </div>
     <div id="ownerModalBody"></div>
   </div>

@@ -3,11 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Eco Med Egypt | إدارة المستشفيات</title>
+<title>Eco Med Egypt | إدارة المستشفيات وشركات النقل</title>
 <link rel="stylesheet" href="style.css">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="supabase-config.js"></script>
-<script src="common.js" data-role="owner"></script>
+<script src="common.js"></script>
 </head>
 <body>
 <header class="topbar">
@@ -24,32 +22,51 @@
 <main class="page">
   <section class="welcome">
     <div>
-      <h1>إدارة حسابات المستشفيات</h1>
-      <p>راجع طلبات انضمام المستشفيات الجديدة، فعّل الحسابات، وتابع حجم نشاط كل مستشفى.</p>
+      <h1>إدارة المستشفيات وشركات النقل</h1>
+      <p>اعتماد المستشفيات (الحكومية والخاصة) وشركات النقل الطبي، متابعة المحافظ والأساطيل، وإدارة الصلاحيات.</p>
     </div>
-    <div class="welcome-symbol">🏥</div>
+    <div class="welcome-symbol">🛡️</div>
   </section>
 
-  <section class="stats stats-3">
+  <section class="stats">
     <div class="stat-card">
       <div class="stat-top"><span class="stat-label">إجمالي المستشفيات</span><span class="stat-icon">🏥</span></div>
       <strong id="hospTotal">0</strong>
+      <span class="stat-sub"><span id="hospApproved">0</span> مفعّلة</span>
     </div>
     <div class="stat-card">
-      <div class="stat-top"><span class="stat-label">حسابات مفعّلة</span><span class="stat-icon">✅</span></div>
-      <strong id="hospApproved">0</strong>
-    </div>
-    <div class="stat-card">
-      <div class="stat-top"><span class="stat-label">بانتظار الموافقة</span><span class="stat-icon">⏳</span></div>
+      <div class="stat-top"><span class="stat-label">مستشفيات بانتظار التفعيل</span><span class="stat-icon">⏳</span></div>
       <strong id="hospPending">0</strong>
+      <span class="stat-sub">طلبات انضمام جديدة</span>
+    </div>
+    <div class="stat-card">
+      <div class="stat-top"><span class="stat-label">شركات النقل المسجّلة</span><span class="stat-icon">🚚</span></div>
+      <strong id="transTotal">0</strong>
+      <span class="stat-sub"><span id="transApproved">0</span> شركات معتمدة</span>
+    </div>
+    <div class="stat-card stat-card-accent">
+      <div class="stat-top"><span class="stat-label">شركات بانتظار الاعتماد</span><span class="stat-icon">🛡️</span></div>
+      <strong id="transPending">0</strong>
+      <span class="stat-sub">طلبات شركات نقل</span>
     </div>
   </section>
 
-  <section class="panel">
+  <div class="mode-tabs admin-tabs" role="tablist" aria-label="أقسام الإدارة">
+    <button type="button" role="tab" id="tabManageHospitals" class="mode-tab active" aria-selected="true">🏥 المستشفيات</button>
+    <button type="button" role="tab" id="tabManageTransports" class="mode-tab" aria-selected="false">🚚 شركات النقل</button>
+  </div>
+
+  <!-- قسم المستشفيات -->
+  <section id="hospitalsPanel" class="panel">
     <div class="section-heading"><h2>قائمة المستشفيات المسجّلة</h2></div>
     <div class="toolbar">
       <input type="search" id="hospSearch" placeholder="ابحث باسم المستشفى، رقم الهاتف، أو العنوان...">
-      <select id="hospFilter">
+      <select id="hospTypeFilter" aria-label="تصفية حسب نوع المستشفى">
+        <option value="all">كل الأنواع (حكومي / خاص)</option>
+        <option value="government">🏛️ حكومي فقط</option>
+        <option value="private">🏥 خاص فقط</option>
+      </select>
+      <select id="hospFilter" aria-label="تصفية حسب حالة الحساب">
         <option value="all">جميع الحسابات</option>
         <option value="pending">في انتظار الموافقة</option>
         <option value="approved">المفعّلة فقط</option>
@@ -58,21 +75,46 @@
     <div id="hospitalsList" class="hospital-grid"></div>
   </section>
 
-  <footer class="footer">© 2026 Eco Med Egypt — إدارة المستشفيات والصلاحيات</footer>
+  <!-- قسم شركات النقل -->
+  <section id="transportsPanel" class="panel" hidden>
+    <div class="section-heading"><h2>قائمة شركات النقل الطبي</h2></div>
+    <div class="toolbar">
+      <input type="search" id="transSearch" placeholder="ابحث باسم الشركة، رقم الهاتف، أو رقم الترخيص...">
+      <select id="transFilter" aria-label="تصفية شركات النقل">
+        <option value="all">جميع الشركات</option>
+        <option value="pending">في انتظار الموافقة</option>
+        <option value="approved">المعتمدة فقط</option>
+      </select>
+    </div>
+    <div id="transportsList" class="hospital-grid"></div>
+  </section>
+
+  <footer class="footer">© 2026 Eco Med Egypt — إدارة المستشفيات وشركات النقل</footer>
 </main>
 
-<!-- نافذة تغيير كلمة المرور للمستشفى -->
+<!-- نافذة تغيير كلمة المرور -->
 <div id="passModal" class="modal-backdrop" hidden>
   <div class="modal-card" style="max-width:420px;">
     <div class="modal-header">
       <h3 id="passModalTitle">تغيير كلمة المرور</h3>
-      <button type="button" class="modal-close" id="closePassModal">✕</button>
+      <button type="button" class="modal-close" id="closePassModal" aria-label="إغلاق">✕</button>
     </div>
     <form id="passForm">
       <label for="newPassInput">كلمة المرور الجديدة (6 أحرف على الأقل)</label>
       <input id="newPassInput" type="text" minlength="6" placeholder="أدخل كلمة المرور الجديدة" required>
       <button type="submit" class="button button-primary">حفظ كلمة المرور</button>
     </form>
+  </div>
+</div>
+
+<!-- نافذة معاينة الوثائق (السجل الضريبي / الترخيص) -->
+<div id="docModal" class="modal-backdrop" hidden>
+  <div class="modal-card" style="max-width:600px;">
+    <div class="modal-header">
+      <h3 id="docModalTitle">معاينة المستند</h3>
+      <button type="button" class="modal-close" id="closeDocModal" aria-label="إغلاق">✕</button>
+    </div>
+    <div id="docModalBody" style="text-align:center;"></div>
   </div>
 </div>
 

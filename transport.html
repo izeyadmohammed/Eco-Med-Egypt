@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eco Med Egypt | بوابة شركة النقل</title>
+<link rel="stylesheet" href="style.css">
+<script src="common.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="transport.html">
+    <span class="brand-mark">♻</span>
+    <span><strong>Eco Med</strong><small>TRANSPORT</small></span>
+  </a>
+  <div class="topbar-actions">
+    <span class="live-badge" title="تحديث تلقائي للطلبات">مباشر</span>
+    <button id="exportTransportBtn" class="button button-secondary button-sm" type="button">📥 تصدير الشحنات</button>
+    <button id="logoutBtn" class="button button-secondary button-sm" type="button">خروج</button>
+  </div>
+</header>
+
+<main class="page">
+  <section class="welcome">
+    <div>
+      <div class="welcome-meta">
+        <span id="trLicenseBadge" class="status status-arrived">🚚 شركة نقل معتمدة</span>
+      </div>
+      <h1 id="trWelcomeTitle">بوابة شركة النقل الطبي</h1>
+      <p>استعرض طلبات النقل المتاحة حسب نوع السيارة المطلوبة من المستشفيات، استلم الشحنات، وحدّث حالة المسار لحظياً.</p>
+      <div id="fleetBadges" class="fleet-badges"></div>
+    </div>
+    <div class="welcome-symbol">🚚</div>
+  </section>
+
+  <section class="stats">
+    <div class="stat-card">
+      <div class="stat-top"><span class="stat-label">طلبات متاحة للاستلام</span><span class="stat-icon">🔔</span></div>
+      <strong id="trAvailable">0</strong>
+      <span class="stat-sub">جاهزة لتخصيص سيارة</span>
+    </div>
+    <div class="stat-card">
+      <div class="stat-top"><span class="stat-label">قيد النقل بأسطولي</span><span class="stat-icon">🚚</span></div>
+      <strong id="trActive">0</strong>
+      <span class="stat-sub">في الطريق لمنشأة المعالجة</span>
+    </div>
+    <div class="stat-card">
+      <div class="stat-top"><span class="stat-label">تم تسليمها</span><span class="stat-icon">✅</span></div>
+      <strong id="trCompleted">0</strong>
+      <span class="stat-sub">شحنات مكتملة</span>
+    </div>
+    <div class="stat-card stat-card-accent">
+      <div class="stat-top"><span class="stat-label">إجمالي الأوزان المنقولة</span><span class="stat-icon">⚖️</span></div>
+      <strong><span id="trWeight">0</span> <small>كجم</small></strong>
+      <span class="stat-sub">بواسطة أسطول الشركة</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="section-heading">
+      <h2>🚚 شحنات وطلبات النقل</h2>
+    </div>
+
+    <div class="toolbar">
+      <input type="search" id="trSearch" placeholder="ابحث باسم المستشفى، رقم الطلب، أو نوع السيارة...">
+      <select id="trFilter" aria-label="تصفية الطلبات">
+        <option value="all">كل الطلبات</option>
+        <option value="available">متاحة للاستلام (في انتظار النقل)</option>
+        <option value="mine">شحنات شركتي</option>
+        <option value="closed">المكتملة</option>
+      </select>
+    </div>
+
+    <div id="trEmpty" class="empty-state" hidden>لا توجد شحنات متاحة حالياً.</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>رقم الطلب</th>
+            <th>المستشفى والموقع</th>
+            <th>التصنيف والوزن</th>
+            <th>السيارة المطلوبة</th>
+            <th>الحالة</th>
+            <th>إجراء النقل</th>
+          </tr>
+        </thead>
+        <tbody id="trBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer class="footer">© 2026 Eco Med Egypt — بوابة شركات النقل الطبي الآمن</footer>
+</main>
+
+<script src="transport.js"></script>
+</body>
+</html>

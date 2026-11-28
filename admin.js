@@ -1,51 +1,73 @@
-// إدارة المستشفيات (للمالك)
-const list = document.querySelector("#hospitalsList");
-const hospSearch = document.querySelector("#hospSearch");
-const hospFilter = document.querySelector("#hospFilter");
+// admin.js — إدارة المستشفيات وشركات النقل (للمالك)
 const $ = id => document.getElementById(id);
 
+const list = $("hospitalsList");
+const transList = $("transportsList");
+const hospSearch = $("hospSearch");
+const hospTypeFilter = $("hospTypeFilter");
+const hospFilter = $("hospFilter");
+const transSearch = $("transSearch");
+const transFilter = $("transFilter");
+
 let hospitals = [];
+let transports = [];
 let reqStatsByHosp = {};
-let targetHospId = null;
+let reqStatsByTrans = {};
+let passTarget = null; // { kind: 'hospital' | 'transport', id }
+
+// تبديل بين المستشفيات وشركات النقل
+$("tabManageHospitals").onclick = () => {
+  $("tabManageHospitals").classList.add("active");
+  $("tabManageTransports").classList.remove("active");
+  $("hospitalsPanel").hidden = false;
+  $("transportsPanel").hidden = true;
+};
+
+$("tabManageTransports").onclick = () => {
+  $("tabManageTransports").classList.add("active");
+  $("tabManageHospitals").classList.remove("active");
+  $("transportsPanel").hidden = false;
+  $("hospitalsPanel").hidden = true;
+};
 
 async function render() {
-  const [{ data, error }, { data: reqs }] = await Promise.all([
-    _supabase.from("hospitals").select("*").order("created_at", { ascending: false }),
-    _supabase.from("requests").select("hospital_name, quantity")
-  ]);
+  try {
+    const res = await apiFetch("/api/admin/overview");
+    hospitals = res.hospitals || [];
+    transports = res.transports || [];
+    reqStatsByHosp = res.reqStatsByHosp || {};
+    reqStatsByTrans = res.reqStatsByTrans || {};
 
-  if (error) {
-    list.innerHTML = '<div class="empty-state error">تعذّر تحميل المستشفيات. تأكد من الاتصال وحدّث الصفحة.</div>';
-    return;
+    $("hospTotal").textContent = hospitals.length;
+    $("hospApproved").textContent = hospitals.filter(h => h.status === "approved").length;
+    $("hospPending").textContent = hospitals.filter(h => h.status !== "approved").length;
+
+    $("transTotal").textContent = transports.length;
+    $("transApproved").textContent = transports.filter(t => t.status === "approved").length;
+    $("transPending").textContent = transports.filter(t => t.status !== "approved").length;
+
+    drawHospitals();
+    drawTransports();
+  } catch (err) {
+    list.innerHTML = `<div class="empty-state error">${esc(err.message)}</div>`;
   }
-
-  reqStatsByHosp = {};
-  (reqs || []).forEach(r => {
-    if (!reqStatsByHosp[r.hospital_name]) reqStatsByHosp[r.hospital_name] = { count: 0, weight: 0 };
-    reqStatsByHosp[r.hospital_name].count++;
-    reqStatsByHosp[r.hospital_name].weight += Number(r.quantity || 0);
-  });
-
-  hospitals = data || [];
-  $("hospTotal").textContent = hospitals.length;
-  $("hospApproved").textContent = hospitals.filter(h => h.status === "approved").length;
-  $("hospPending").textContent = hospitals.filter(h => h.status !== "approved").length;
-
-  draw();
 }
 
-function draw() {
+function drawHospitals() {
   const q = hospSearch.value.trim().toLowerCase();
+  const tf = hospTypeFilter.value;
   const st = hospFilter.value;
 
   const filtered = hospitals.filter(u => {
     const ok = u.status === "approved";
+    const hType = u.hospital_type || "private";
     const matchSt = st === "all" || (st === "approved" ? ok : !ok);
+    const matchType = tf === "all" || hType === tf;
     const matchQ = !q ||
       (u.hospital_name || "").toLowerCase().includes(q) ||
       (u.phone || "").includes(q) ||
       (u.address || "").toLowerCase().includes(q);
-    return matchSt && matchQ;
+    return matchSt && matchType && matchQ;
   });
 
   if (!filtered.length) {
@@ -55,21 +77,24 @@ function draw() {
 
   list.innerHTML = filtered.map(u => {
     const ok = u.status === "approved";
-    const stInfo = reqStatsByHosp[u.hospital_name] || { count: 0, weight: 0 };
+    const isGov = u.hospital_type === "government";
+    const stInfo = reqStatsByHosp[u.hospital_name] || { count: 0, weight: 0, spent: 0 };
     return `<article class="hospital-card">
       <div class="hospital-info">
         <div class="hospital-head">
           <strong>🏥 ${esc(u.hospital_name)}</strong>
+          <span class="badge-soft">${isGov ? "🏛️ حكومي" : "🏥 خاص"}</span>
           <span class="status ${ok ? "status-arrived" : "status-pending"}">${ok ? "حساب مفعّل" : "في انتظار الموافقة"}</span>
         </div>
         <div class="hospital-meta">
           <span>📞 <a href="tel:${esc(u.phone)}" dir="ltr" class="ltr-inline">${esc(u.phone)}</a></span>
           <span class="hosp-address">📍 ${esc(u.address)}</span>
-          <a href="${esc(safeUrl(u.location))}" target="_blank" rel="noopener noreferrer">🗺️ فتح على الخريطة ↗</a>
+          <a href="${esc(safeUrl(u.location))}" target="_blank" rel="noopener noreferrer">🗺️ الخريطة ↗</a>
         </div>
         <div class="hospital-meta">
+          <span>💳 الرصيد: <strong>${fmtMoney(u.wallet_balance || 0)}</strong></span>
           <span>📦 الطلبات: <strong>${stInfo.count}</strong></span>
-          <span>⚖️ إجمالي الأوزان: <strong>${stInfo.weight.toFixed(1)} كجم</strong></span>
+          <span>⚖️ الأوزان: <strong>${Number(stInfo.weight || 0).toFixed(1)} كجم</strong></span>
         </div>
       </div>
 
@@ -85,8 +110,77 @@ function draw() {
   }).join("");
 }
 
-hospSearch.addEventListener("input", draw);
-hospFilter.addEventListener("change", draw);
+function drawTransports() {
+  const q = transSearch.value.trim().toLowerCase();
+  const st = transFilter.value;
+
+  const filtered = transports.filter(t => {
+    const ok = t.status === "approved";
+    const matchSt = st === "all" || (st === "approved" ? ok : !ok);
+    const matchQ = !q ||
+      (t.company_name || "").toLowerCase().includes(q) ||
+      (t.phone || "").includes(q) ||
+      (t.license_number || "").toLowerCase().includes(q);
+    return matchSt && matchQ;
+  });
+
+  if (!filtered.length) {
+    transList.innerHTML = '<div class="empty-state">لا توجد شركات نقل مطابقة للبحث.</div>';
+    return;
+  }
+
+  transList.innerHTML = filtered.map(t => {
+    const ok = t.status === "approved";
+    const stInfo = reqStatsByTrans[t.id] || { count: 0, weight: 0 };
+    const fleetStr = (t.fleet_types || []).map(f => (VEHICLES[f] ? `${VEHICLES[f].icon} ${VEHICLES[f].label}` : f)).join(" • ");
+    return `<article class="hospital-card">
+      <div class="hospital-info">
+        <div class="hospital-head">
+          <strong>🚚 ${esc(t.company_name)}</strong>
+          <span class="badge-soft">ترخيص: ${esc(t.license_number)}</span>
+          <span class="status ${ok ? "status-arrived" : "status-pending"}">${ok ? "شركة معتمدة" : "في انتظار الموافقة"}</span>
+        </div>
+        <div class="hospital-meta">
+          <span>📞 <a href="tel:${esc(t.phone)}" dir="ltr" class="ltr-inline">${esc(t.phone)}</a></span>
+          <span class="hosp-address">📍 ${esc(t.address)}</span>
+        </div>
+        <div class="hospital-meta">
+          <span>🚐 الأسطول: <strong>${esc(fleetStr || "غير محدد")}</strong></span>
+          <span>📦 الشحنات المنفذة: <strong>${stInfo.count}</strong></span>
+        </div>
+      </div>
+
+      <div class="row-actions">
+        ${t.license_doc ? `<button class="button button-secondary button-sm" data-tact="doc" data-id="${esc(t.id)}">📄 وثيقة الترخيص</button>` : ""}
+        <button class="button ${ok ? "button-secondary" : "button-primary"} button-sm" data-tact="status" data-id="${esc(t.id)}" data-to="${ok ? "pending" : "approved"}">
+          ${ok ? "⏸️ إيقاف مؤقت" : "✅ اعتماد الشركة"}
+        </button>
+        <button class="button button-secondary button-sm" data-tact="pass" data-id="${esc(t.id)}">🔑 كلمة المرور</button>
+        <button class="button button-danger" data-tact="del" data-id="${esc(t.id)}">🗑️ حذف</button>
+      </div>
+    </article>`;
+  }).join("");
+}
+
+hospSearch.addEventListener("input", drawHospitals);
+hospTypeFilter.addEventListener("change", drawHospitals);
+hospFilter.addEventListener("change", drawHospitals);
+transSearch.addEventListener("input", drawTransports);
+transFilter.addEventListener("change", drawTransports);
+
+function showDocPreview(title, dataUrl) {
+  $("docModalTitle").textContent = title;
+  const isSafeDataImg = /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(dataUrl || "");
+  $("docModalBody").innerHTML = isSafeDataImg
+    ? `<img src="${dataUrl}" alt="${esc(title)}" style="max-width:100%; border-radius:12px;">`
+    : '<p class="empty-state">لا توجد صورة صالحة للعرض.</p>';
+  $("docModal").hidden = false;
+}
+
+$("closeDocModal").onclick = () => { $("docModal").hidden = true; };
+$("docModal").addEventListener("click", e => {
+  if (e.target.id === "docModal") $("docModal").hidden = true;
+});
 
 list.addEventListener("click", async e => {
   const b = e.target.closest("button[data-act]");
@@ -95,27 +189,66 @@ list.addEventListener("click", async e => {
   if (!h) return;
 
   if (b.dataset.act === "tax") {
-    if (!h.tax_registry) return toast("لا توجد صورة للسجل الضريبي مسجلة", "warn");
-    const win = window.open();
-    win.document.write(`<html dir="rtl"><head><title>السجل الضريبي - ${esc(h.hospital_name)}</title></head><body style="background:#061820;color:#fff;text-align:center;font-family:sans-serif;padding:20px;"><h2>السجل الضريبي للمستشفى: ${esc(h.hospital_name)}</h2><hr style="border-color:#194352;margin:20px 0;"><img src="${h.tax_registry}" style="max-width:100%;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,0.5);"></body></html>`);
-    return;
+    return showDocPreview("السجل الضريبي — " + h.hospital_name, h.tax_registry);
   }
-
   if (b.dataset.act === "del") {
-    if (!confirm(`سيتم حذف حساب "${h.hospital_name}" وجميع طلباته نهائياً. هل أنت متأكد؟`)) return;
-    const r1 = await _supabase.from("requests").delete().eq("hospital_name", h.hospital_name);
-    const res = r1.error ? r1 : await _supabase.from("hospitals").delete().eq("id", h.id);
-    if (res.error) return toast("تعذّر حذف الحساب", "error");
-    toast("تم حذف الحساب بنجاح", "info");
-    render();
+    try {
+      await apiFetch("/api/admin/hospitals/" + encodeURIComponent(h.id), { method: "DELETE" });
+      toast("تم حذف حساب المستشفى", "info");
+      render();
+    } catch (err) {
+      toast(err.message, "error");
+    }
   } else if (b.dataset.act === "status") {
-    const res = await _supabase.from("hospitals").update({ status: b.dataset.to }).eq("id", b.dataset.id);
-    if (res.error) return toast("تعذّر تحديث حالة الحساب", "error");
-    toast(b.dataset.to === "approved" ? "تم تفعيل حساب المستشفى" : "تم إيقاف الحساب", "success");
-    render();
+    try {
+      await apiFetch("/api/admin/hospitals/" + encodeURIComponent(h.id), {
+        method: "PATCH",
+        body: JSON.stringify({ status: b.dataset.to })
+      });
+      toast(b.dataset.to === "approved" ? "تم تفعيل حساب المستشفى" : "تم إيقاف الحساب", "success");
+      render();
+    } catch (err) {
+      toast(err.message, "error");
+    }
   } else if (b.dataset.act === "pass") {
-    targetHospId = h.id;
+    passTarget = { kind: "hospital", id: h.id };
     $("passModalTitle").textContent = "تغيير كلمة المرور — " + h.hospital_name;
+    $("newPassInput").value = "";
+    $("passModal").hidden = false;
+  }
+});
+
+transList.addEventListener("click", async e => {
+  const b = e.target.closest("button[data-tact]");
+  if (!b) return;
+  const t = transports.find(x => String(x.id) === b.dataset.id);
+  if (!t) return;
+
+  if (b.dataset.tact === "doc") {
+    return showDocPreview("ترخيص شركة النقل — " + t.company_name, t.license_doc);
+  }
+  if (b.dataset.tact === "del") {
+    try {
+      await apiFetch("/api/admin/transports/" + encodeURIComponent(t.id), { method: "DELETE" });
+      toast("تم حذف شركة النقل", "info");
+      render();
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  } else if (b.dataset.tact === "status") {
+    try {
+      await apiFetch("/api/admin/transports/" + encodeURIComponent(t.id), {
+        method: "PATCH",
+        body: JSON.stringify({ status: b.dataset.to })
+      });
+      toast(b.dataset.to === "approved" ? "تم اعتماد شركة النقل" : "تم إيقاف شركة النقل", "success");
+      render();
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  } else if (b.dataset.tact === "pass") {
+    passTarget = { kind: "transport", id: t.id };
+    $("passModalTitle").textContent = "تغيير كلمة المرور — " + t.company_name;
     $("newPassInput").value = "";
     $("passModal").hidden = false;
   }
@@ -128,13 +261,24 @@ $("passModal").addEventListener("click", e => {
 
 $("passForm").addEventListener("submit", async e => {
   e.preventDefault();
-  if (!targetHospId) return;
+  if (!passTarget) return;
   const p = $("newPassInput").value.trim();
   if (p.length < 6) return toast("كلمة المرور يجب أن تكون 6 أحرف على الأقل", "warn");
-  const { error } = await _supabase.from("hospitals").update({ password: p }).eq("id", targetHospId);
-  if (error) return toast("تعذّر تغيير كلمة المرور", "error");
-  toast("تم تحديث كلمة المرور بنجاح", "success");
-  $("passModal").hidden = true;
+  const base = passTarget.kind === "hospital" ? "/api/admin/hospitals/" : "/api/admin/transports/";
+  try {
+    await apiFetch(base + encodeURIComponent(passTarget.id), {
+      method: "PATCH",
+      body: JSON.stringify({ password: p })
+    });
+    toast("تم تحديث كلمة المرور بنجاح", "success");
+    $("passModal").hidden = true;
+  } catch (err) {
+    toast(err.message, "error");
+  }
 });
 
-render();
+(async () => {
+  const me = await initPageSession("owner");
+  if (!me) return;
+  await render();
+})();
