@@ -1,4 +1,4 @@
-// hospital.js — لوحة المستشفى: المحفظة + بوابة الدفع إنستاباي وفيزا + خصومات الأكثر طلباً + اختيار السيارة + الفاتورة
+// hospital.js — لوحة المستشفى: المحفظة + شحن يدوي بتحويل (إنستاباي / محفظة موبايل) + خصومات الأكثر طلباً + اختيار السيارة + الفاتورة
 const $ = id => document.getElementById(id);
 
 const body = $("requestsBody");
@@ -186,7 +186,10 @@ async function load(silent = false) {
     myRequests = reqRes.requests || [];
     walletBalance = walletRes.balance || 0;
     transactions = walletRes.transactions || [];
+    payments = walletRes.payments || payments;
+    topupRequests = walletRes.topupRequests || [];
     myDiscountInfo = walletRes.discountInfo || myDiscountInfo;
+    renderTopupRequests();
     leaderboard = lbRes.leaderboard || [];
     renderWalletAndDiscounts();
     draw();
@@ -232,40 +235,113 @@ form.addEventListener("submit", async e => {
     msg.classList.add("error");
     msg.textContent = err.message;
     if (err.data && err.data.code === "INSUFFICIENT_BALANCE") {
-      toast("رصيد المحفظة غير كافٍ — يمكنك الشحن عبر إنستاباي أو فيزا", "warn", 4500);
+      toast("رصيد المحفظة غير كافٍ — يمكنك الشحن عبر إنستاباي أو محفظة الموبايل", "warn", 4500);
     }
   } finally {
     btn.disabled = false;
   }
 });
 
-// بوابة الدفع (InstaPay / Visa)
+// شحن الرصيد بتحويل يدوي (إنستاباي / محفظة موبايل)
+let payments = null;
+let topupRequests = [];
+let payReceiptDataUrl = "";
+
+const TOPUP_STATUS = {
+  pending: "في انتظار المراجعة",
+  approved: "تمت الموافقة",
+  rejected: "مرفوض",
+  canceled: "ملغي"
+};
+
+function methodLabel(method) {
+  return method === "wallet" ? "📱 محفظة موبايل" : "⚡ إنستاباي";
+}
+
+function topupStatusClass(status) {
+  if (status === "approved") return "status-arrived";
+  if (status === "pending") return "status-pending";
+  return "status-closed";
+}
+
+function renderPayments() {
+  const m = (payments && payments[payMethod]) || null;
+  $("payTargetLabel").textContent = payMethod === "wallet" ? "حوّل على رقم المحفظة" : "حوّل على حساب إنستاباي";
+  $("payTargetNumber").textContent = (m && m.number) || "لم تُضف بيانات التحويل بعد";
+  $("payTargetName").textContent = (m && m.name) || "";
+  const qr = $("payQr");
+  if (m && m.qr_url) {
+    qr.src = m.qr_url;
+    qr.hidden = false;
+  } else {
+    qr.removeAttribute("src");
+    qr.hidden = true;
+  }
+  const link = $("payLink");
+  if (m && m.link) {
+    link.href = m.link;
+    link.hidden = false;
+  } else {
+    link.hidden = true;
+  }
+  $("payNote").textContent = (payments && payments.note) || "";
+  const missing = !m || !m.number;
+  const submit = $("paymentForm").querySelector("button[type=submit]");
+  submit.disabled = missing;
+  submit.textContent = missing ? "بيانات التحويل لم تُضف بعد" : "إرسال طلب الشحن للمراجعة";
+}
+
+function renderTopupRequests() {
+  const panel = $("topupPanel");
+  const list = $("topupList");
+  const pending = topupRequests.filter(r => r.status === "pending").length;
+  const badge = $("topupPendingBadge");
+  badge.hidden = !pending;
+  badge.textContent = pending + " في انتظار المراجعة";
+  if (!topupRequests.length) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  list.innerHTML = topupRequests.map(r => `
+    <div class="tx-item">
+      <div>
+        <strong>${fmtMoney(r.amount)} — ${methodLabel(r.method)}</strong>
+        <div class="cell-sub">${esc(fmtDate(r.created_at))} • من ${esc(r.sender_number || "—")}${r.reference ? " • مرجع " + esc(r.reference) : ""}</div>
+        ${r.admin_note ? `<div class="cell-sub">ملاحظة الإدارة: ${esc(r.admin_note)}</div>` : ""}
+      </div>
+      <div class="topup-actions">
+        <span class="status ${topupStatusClass(r.status)}">${esc(TOPUP_STATUS[r.status] || r.status)}</span>
+        ${r.has_receipt ? `<button type="button" class="button button-secondary button-sm" data-receipt="${esc(r.id)}">🧾 الإيصال</button>` : ""}
+        ${r.status === "pending" ? `<button type="button" class="button button-secondary button-sm" data-cancel-topup="${esc(r.id)}">إلغاء</button>` : ""}
+      </div>
+    </div>`).join("");
+}
+
 function openPaymentModal(defaultMethod = "instapay") {
-  switchPayMethod(defaultMethod);
+  payReceiptDataUrl = "";
+  $("payReceipt").value = "";
+  $("payReceiptPreview").hidden = true;
+  $("payReceiptPreview").innerHTML = "";
   $("payMessage").textContent = "";
   $("payMessage").classList.remove("error");
+  switchPayMethod(defaultMethod);
   $("paymentModal").hidden = false;
 }
 
 function switchPayMethod(method) {
-  payMethod = method;
-  const isInsta = method === "instapay";
+  payMethod = method === "wallet" ? "wallet" : "instapay";
+  const isInsta = payMethod === "instapay";
   $("payTabInsta").classList.toggle("active", isInsta);
-  $("payTabVisa").classList.toggle("active", !isInsta);
+  $("payTabWallet").classList.toggle("active", !isInsta);
   $("payTabInsta").setAttribute("aria-selected", String(isInsta));
-  $("payTabVisa").setAttribute("aria-selected", String(!isInsta));
-  $("instapayFields").hidden = !isInsta;
-  $("visaFields").hidden = isInsta;
-  $("instapayHandle").required = isInsta;
-  $("cardHolder").required = !isInsta;
-  $("cardNumber").required = !isInsta;
-  $("cardExpiry").required = !isInsta;
-  $("cardCvv").required = !isInsta;
+  $("payTabWallet").setAttribute("aria-selected", String(!isInsta));
+  renderPayments();
 }
 
 $("openPayBtn").onclick = () => openPaymentModal("instapay");
 $("topupInstaBtn").onclick = () => openPaymentModal("instapay");
-$("topupVisaBtn").onclick = () => openPaymentModal("visa");
+$("topupWalletBtn").onclick = () => openPaymentModal("wallet");
 $("quickChargeFromForm").onclick = () => openPaymentModal("instapay");
 $("closePayModal").onclick = () => { $("paymentModal").hidden = true; };
 $("paymentModal").addEventListener("click", e => {
@@ -273,7 +349,7 @@ $("paymentModal").addEventListener("click", e => {
 });
 
 $("payTabInsta").onclick = () => switchPayMethod("instapay");
-$("payTabVisa").onclick = () => switchPayMethod("visa");
+$("payTabWallet").onclick = () => switchPayMethod("wallet");
 
 document.querySelectorAll(".amount-chip").forEach(chip => {
   chip.addEventListener("click", () => {
@@ -281,53 +357,106 @@ document.querySelectorAll(".amount-chip").forEach(chip => {
   });
 });
 
-$("cardNumber").addEventListener("input", e => {
-  const digits = e.target.value.replace(/\D/g, "").slice(0, 16);
-  e.target.value = digits.replace(/(.{4})/g, "$1 ").trim();
-});
+function readReceiptImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !/^image\//.test(file.type)) return reject(new Error("اختر صورة إثبات التحويل"));
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("تعذّر قراءة الصورة"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("صورة غير صالحة"));
+      img.onload = () => {
+        const max = 1600;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.75));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
-$("cardExpiry").addEventListener("input", e => {
-  const digits = e.target.value.replace(/\D/g, "").slice(0, 4);
-  e.target.value = digits.length > 2 ? digits.slice(0, 2) + "/" + digits.slice(2) : digits;
+$("payReceipt").addEventListener("change", async e => {
+  const file = e.target.files && e.target.files[0];
+  const preview = $("payReceiptPreview");
+  payReceiptDataUrl = "";
+  preview.hidden = true;
+  preview.innerHTML = "";
+  if (!file) return;
+  try {
+    payReceiptDataUrl = await readReceiptImage(file);
+    preview.innerHTML = `<img src="${payReceiptDataUrl}" alt="إثبات التحويل"><span>الصورة جاهزة — اضغط "إرسال طلب الشحن للمراجعة"</span>`;
+    preview.hidden = false;
+  } catch (err) {
+    toast(err.message, "error");
+  }
 });
 
 $("paymentForm").addEventListener("submit", async e => {
   e.preventDefault();
   const btn = $("paymentForm").querySelector("button[type=submit]");
   const payMsg = $("payMessage");
+  if (!payReceiptDataUrl) {
+    payMsg.classList.add("error");
+    payMsg.textContent = "ارفع صورة إثبات التحويل أولاً";
+    return;
+  }
   btn.disabled = true;
   payMsg.classList.remove("error");
-  payMsg.textContent = "جاري تنفيذ عملية الدفع والتحقق...";
-
+  payMsg.textContent = "جاري إرسال طلب الشحن...";
   try {
-    const payload = {
-      method: payMethod,
-      amount: Number($("payAmount").value)
-    };
-    if (payMethod === "instapay") {
-      payload.instapayHandle = $("instapayHandle").value.trim();
-    } else {
-      payload.cardHolder = $("cardHolder").value.trim();
-      payload.cardNumber = $("cardNumber").value.trim();
-      payload.expiry = $("cardExpiry").value.trim();
-      payload.cvv = $("cardCvv").value.trim();
-    }
-    const res = await apiFetch("/api/wallet/topup", {
+    const res = await apiFetch("/api/wallet/topup-requests", {
       method: "POST",
-      body: JSON.stringify(payload)
+      body: JSON.stringify({
+        amount: Number($("payAmount").value),
+        method: payMethod,
+        sender_number: $("paySender").value.trim(),
+        reference: $("payReference").value.trim(),
+        note: $("payNoteInput").value.trim(),
+        receipt: payReceiptDataUrl
+      })
     });
-    walletBalance = res.balance;
-    toast(`تم شحن ${fmtMoney(payload.amount)} بنجاح! رقم المرجع: ${res.transaction.reference}`, "success", 4500);
+    toast(res.message || "تم إرسال طلب الشحن", "success", 5000);
     $("paymentModal").hidden = true;
     $("paymentForm").reset();
     $("payAmount").value = "1000";
+    payReceiptDataUrl = "";
+    $("payReceiptPreview").hidden = true;
     await load(true);
   } catch (err) {
     payMsg.classList.add("error");
     payMsg.textContent = err.message;
   } finally {
     btn.disabled = false;
+    renderPayments();
   }
+});
+
+$("topupList").addEventListener("click", async e => {
+  const receiptBtn = e.target.closest("button[data-receipt]");
+  if (receiptBtn) {
+    $("receiptModalBody").innerHTML = `<img src="/api/topup-requests/${encodeURIComponent(receiptBtn.dataset.receipt)}/receipt" alt="إثبات التحويل" style="max-width:100%; border-radius:12px;">`;
+    $("receiptModal").hidden = false;
+    return;
+  }
+  const cancelBtn = e.target.closest("button[data-cancel-topup]");
+  if (cancelBtn) {
+    try {
+      await apiFetch("/api/wallet/topup-requests/" + encodeURIComponent(cancelBtn.dataset.cancelTopup) + "/cancel", { method: "POST" });
+      toast("تم إلغاء طلب الشحن", "info");
+      await load(true);
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+});
+$("closeReceiptModal").onclick = () => { $("receiptModal").hidden = true; };
+$("receiptModal").addEventListener("click", e => {
+  if (e.target.id === "receiptModal") $("receiptModal").hidden = true;
 });
 
 // سجل المعاملات

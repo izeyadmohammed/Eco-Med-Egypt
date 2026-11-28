@@ -242,7 +242,45 @@ app.get('/api/leaderboard', requireAuth(['hospital', 'owner', 'transport']), asy
   }
 });
 
-// --- Hospital Wallet & Payment Gateway (InstaPay / Visa) ---
+// --- Manual top-up helpers (shared by hospital + admin views) ---
+function paymentMethodView(method, m) {
+  const fallbackQr = method === 'instapay' ? '/assets/pay-instapay-qr.jpg' : null;
+  return {
+    name: m.name || '',
+    number: m.number || '',
+    link: m.link || '',
+    qr_url: m.qr_path ? `/api/payment-qr/${method}` : fallbackQr,
+  };
+}
+
+function publicPaymentSettings(settings) {
+  return {
+    instapay: paymentMethodView('instapay', settings.instapay),
+    wallet: paymentMethodView('wallet', settings.wallet),
+    note: settings.note || '',
+  };
+}
+
+// Lists carry no receipt bytes: the image is fetched one at a time on click.
+function lightTopUp(r) {
+  return {
+    id: r.id,
+    hospital_id: r.hospital_id,
+    hospital_name: r.hospital_name,
+    amount: Number(r.amount || 0),
+    method: r.method,
+    sender_number: r.sender_number || '',
+    reference: r.reference || '',
+    note: r.note || '',
+    status: r.status,
+    admin_note: r.admin_note || '',
+    created_at: r.created_at,
+    decided_at: r.decided_at || null,
+    has_receipt: Boolean(r.receipt_path),
+  };
+}
+
+// --- Hospital Wallet & Manual Transfer Top-Up ---
 app.get('/api/wallet', requireAuth(['hospital']), async (req, res) => {
   try {
     const [requests, hospitals] = await Promise.all([
@@ -253,32 +291,127 @@ app.get('/api/wallet', requireAuth(['hospital']), async (req, res) => {
     if (!hosp) return res.status(404).json({ error: 'الحساب غير موجود' });
     const transactions = store.ext.transactions.filter((t) => t.hospital_id === hosp.id);
     const discountInfo = getHospitalDiscountInfo(hosp.hospital_name, requests, hospitals);
+    const [payments, topups] = await Promise.all([
+      store.getPaymentSettings(),
+      store.listTopUpRequests({ hospitalId: hosp.id, limit: 20 }),
+    ]);
     res.json({
       balance: roundMoney(hosp.wallet_balance || 0),
       hospital_type: hosp.hospital_type || 'private',
       discountInfo,
       transactions,
+      payments: publicPaymentSettings(payments),
+      topupRequests: topups.map(lightTopUp),
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.post('/api/wallet/topup', requireAuth(['hospital']), async (req, res) => {
+// Hospital submits a transfer receipt; the balance only moves when the owner approves.
+app.post('/api/wallet/topup-requests', requireAuth(['hospital']), async (req, res) => {
   try {
-    const validation = validatePaymentInput(req.body || {});
-    if (!validation.valid) {
-      return res.status(400).json({ error: validation.error });
-    }
-    const result = await store.topUpWallet(req.user.id, validation);
+    const result = await store.createTopUpRequest(req.user, req.body || {});
     if (!result.ok) return res.status(400).json({ error: result.error });
-    res.json({
-      balance: result.balance,
-      transaction: result.transaction,
-      message: 'تم شحن الرصيد بنجاح عبر بوابة الدفع',
+    res.status(201).json({
+      request: lightTopUp(result.request),
+      message: 'تم إرسال طلب الشحن، وسيُضاف الرصيد بعد موافقة الإدارة.',
     });
   } catch (err) {
+    res.status(500).json({ error: 'تعذّر إرسال طلب الشحن: ' + err.message });
+  }
+});
+
+app.post('/api/wallet/topup-requests/:id/cancel', requireAuth(['hospital']), async (req, res) => {
+  try {
+    const result = await store.cancelTopUpRequest(req.params.id, req.user.id);
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    res.json({ ok: true, request: lightTopUp(result.request) });
+  } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Receipt image, authorized per request: the owning hospital or the owner only.
+app.get('/api/topup-requests/:id/receipt', requireAuth(['hospital', 'owner']), async (req, res) => {
+  try {
+    const file = await store.getTopUpReceipt(req.params.id, req.user);
+    if (!file) return res.status(404).json({ error: 'صورة التحويل غير موجودة' });
+    res.setHeader('Content-Type', file.mime || 'image/jpeg');
+    res.setHeader('Cache-Control', 'private, max-age=600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(file.bytes);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/topup-requests', requireAuth(['owner']), async (req, res) => {
+  try {
+    const allowed = ['pending', 'approved', 'rejected', 'canceled'];
+    const status = allowed.includes(String(req.query.status)) ? String(req.query.status) : 'all';
+    const [list, pending] = await Promise.all([
+      store.listTopUpRequests({ status: status === 'all' ? null : status, limit: 200 }),
+      store.listTopUpRequests({ status: 'pending', limit: 200 }),
+    ]);
+    res.json({ requests: list.map(lightTopUp), pendingCount: pending.length });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/admin/topup-requests/:id', requireAuth(['owner']), async (req, res) => {
+  try {
+    const action = String(req.body?.action || '');
+    const adminNote = String(req.body?.admin_note || '').trim().slice(0, 300) || null;
+    const result = await store.decideTopUpRequest(req.params.id, { action, adminNote });
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    res.json({ ok: true, request: lightTopUp(result.request), balance: result.balance ?? null });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/payment-settings', requireAuth(['owner']), async (req, res) => {
+  try {
+    res.json({ settings: publicPaymentSettings(await store.getPaymentSettings(true)) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/admin/payment-settings', requireAuth(['owner']), async (req, res) => {
+  try {
+    const result = await store.savePaymentSettings(req.body || {});
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    res.json({ ok: true, settings: publicPaymentSettings(result.settings) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/payment-settings/qr', requireAuth(['owner']), async (req, res) => {
+  try {
+    const method = req.body?.method === 'wallet' ? 'wallet' : 'instapay';
+    const result = await store.savePaymentQr(method, req.body?.image);
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    res.json({ ok: true, settings: publicPaymentSettings(result.settings) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Public QR image (payment destination only, no other personal data).
+app.get('/api/payment-qr/:method', async (req, res) => {
+  try {
+    const method = req.params.method === 'wallet' ? 'wallet' : 'instapay';
+    const file = await store.getPaymentQr(method);
+    if (!file) return res.status(404).end();
+    res.setHeader('Content-Type', file.mime || 'image/jpeg');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(file.bytes);
+  } catch {
+    res.status(500).end();
   }
 });
 
