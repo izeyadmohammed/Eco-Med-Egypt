@@ -49,7 +49,15 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.static(__dirname, { index: 'index.html' }));
+// HTML/JS/CSS revalidate every load, so a new deploy is never hidden behind a cached old script.
+app.use(
+  express.static(__dirname, {
+    index: 'index.html',
+    setHeaders: (res, filePath) => {
+      if (/\.(html|js|css)$/i.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
+    },
+  })
+);
 
 function parseCookies(req) {
   const header = req.headers.cookie || '';
