@@ -99,7 +99,7 @@ function drawHospitals() {
       </div>
 
       <div class="row-actions">
-        ${u.tax_registry ? `<button class="button button-secondary button-sm" data-act="tax" data-id="${esc(u.id)}">📄 السجل الضريبي</button>` : ""}
+        ${u.has_tax_registry ? `<button class="button button-secondary button-sm" data-act="tax" data-id="${esc(u.id)}">📄 السجل الضريبي</button>` : ""}
         <button class="button ${ok ? "button-secondary" : "button-primary"} button-sm" data-act="status" data-id="${esc(u.id)}" data-to="${ok ? "pending" : "approved"}">
           ${ok ? "⏸️ إيقاف مؤقت" : "✅ تفعيل الحساب"}
         </button>
@@ -189,7 +189,12 @@ list.addEventListener("click", async e => {
   if (!h) return;
 
   if (b.dataset.act === "tax") {
-    return showDocPreview("السجل الضريبي — " + h.hospital_name, h.tax_registry);
+    try {
+      const r = await apiFetch("/api/admin/hospitals/" + encodeURIComponent(h.id) + "/tax-registry");
+      return showDocPreview("السجل الضريبي — " + h.hospital_name, r.tax_registry);
+    } catch (err) {
+      return alert(err.message);
+    }
   }
   if (b.dataset.act === "del") {
     try {

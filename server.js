@@ -15,6 +15,7 @@ import {
   roundMoney,
 } from './lib/domain.js';
 import { store } from './lib/store.js';
+import * as sb from './lib/supabase.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -405,6 +406,16 @@ app.get('/api/admin/overview', requireAuth(['owner']), async (req, res) => {
     const transports = store.ext.transports.map(({ password_hash, ...rest }) => rest);
 
     res.json({ hospitals, transports, reqStatsByHosp, reqStatsByTrans });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/hospitals/:id/tax-registry', requireAuth(['owner']), async (req, res) => {
+  try {
+    const doc = await sb.getHospitalTaxRegistry(req.params.id);
+    if (!doc) return res.status(404).json({ error: 'لا يوجد سجل ضريبي' });
+    res.json({ tax_registry: doc });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
