@@ -21,7 +21,7 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update('ecomed-session:' + (process.env.SUPABASE_KEY || 'dev')).digest('hex');
 const COOKIE_NAME = 'ecomed_session';
 
 app.set('trust proxy', 1);
@@ -38,7 +38,10 @@ app.use((req, res, next) => {
     p.startsWith('/.env') ||
     p.endsWith('.bak') ||
     p === '/package.json' ||
-    p === '/server.js'
+    p === '/server.js' ||
+    p.startsWith('/.git') ||
+    p === '/bun.lock' ||
+    p === '/package-lock.json'
   ) {
     return res.status(404).end();
   }
@@ -455,6 +458,7 @@ app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
+await store.init();
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Eco Med Egypt running on http://0.0.0.0:${PORT}`);
 });
