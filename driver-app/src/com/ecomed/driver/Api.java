@@ -93,6 +93,18 @@ public final class Api {
     return req("POST", DEFAULT_SERVER + "/api/auth/logout", cookie, new JSONObject());
   }
 
+  public static Result fcmRegister(String cookie, String token) {
+    JSONObject o = new JSONObject();
+    try { o.put("token", token); } catch (Exception ignored) {}
+    return req("POST", DEFAULT_SERVER + "/api/driver/fcm-token", cookie, o);
+  }
+
+  public static Result fcmUnregister(String cookie, String token) {
+    JSONObject o = new JSONObject();
+    try { o.put("token", token); } catch (Exception ignored) {}
+    return req("POST", DEFAULT_SERVER + "/api/driver/fcm-token/remove", cookie, o);
+  }
+
   public static Result requests(String cookie) {
     return req("GET", DEFAULT_SERVER + "/api/requests", cookie, null);
   }

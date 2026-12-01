@@ -17,6 +17,7 @@ import {
 import { store } from './lib/store.js';
 import * as sb from './lib/supabase.js';
 import { hasEmailProvider, sendPasswordResetEmail } from './lib/email.js';
+import * as fcm from './lib/fcm.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -584,12 +585,45 @@ app.post('/api/requests', requireAuth(['hospital']), async (req, res) => {
       store.getAllHospitalsEnriched(),
     ]);
     const discountInfo = getHospitalDiscountInfo(req.user.name, requests, hospitals);
+    // Instant push to the driver app (fire and forget; polling in the app is the fallback).
+    const nr = result.request || {};
+    fcm
+      .pushToDrivers({
+        type: 'new_order',
+        id: nr.id,
+        hospital_name: nr.hospital_name || req.user.name,
+        waste_type: nr.waste_type,
+        quantity: nr.quantity,
+      })
+      .catch((err) => console.error('push failed:', err.message));
     res.status(201).json({
       request: result.request,
       invoice: result.invoice,
       balance: result.balance,
       discountInfo,
     });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Driver app registers / removes its FCM device token.
+app.post('/api/driver/fcm-token', requireAuth(['transport']), async (req, res) => {
+  try {
+    const token = String(req.body?.token || '').trim();
+    if (!token || token.length > 4096) return res.status(400).json({ error: 'token مطلوب' });
+    await fcm.registerToken(req.user.id, token);
+    res.json({ ok: true, configured: fcm.isFcmConfigured() });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/driver/fcm-token/remove', requireAuth(['transport']), async (req, res) => {
+  try {
+    const token = String(req.body?.token || '').trim();
+    if (token) await fcm.unregisterToken(token);
+    res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

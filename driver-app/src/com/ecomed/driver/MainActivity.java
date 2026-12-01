@@ -310,16 +310,21 @@ public class MainActivity extends Activity {
     updateStatus();
     loadShipments(false);
     ensureNotifSetup();
+    Push.sync(this);
   }
 
   private void doLogout() {
     final String cookie = prefs.getString(K_COOKIE, null);
+    final String fcmToken = prefs.getString(Push.K_TOKEN, null);
     OrderPollService.cancel(this);
     prefs.edit().clear().apply();
     stopTrackingService(false);
     if (cookie != null) {
       new Thread(new Runnable() {
-        @Override public void run() { Api.logout(cookie); }
+        @Override public void run() {
+          if (fcmToken != null) Api.fcmUnregister(cookie, fcmToken);
+          Api.logout(cookie);
+        }
       }).start();
     }
     showLogin();

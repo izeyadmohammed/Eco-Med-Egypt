@@ -26,3 +26,12 @@ Notes:
   before installing a newer one. The v2.1 keystore is NOT committed (public
   repo); it is backed up in the owner's Google Drive as `ecomed-driver.keystore`,
   and its password is in the vault entry "Eco-Med driver keystore".
+
+v2.2 (versionCode 4): instant push via Firebase Cloud Messaging (project `eco-med-driver`).
+- Build now uses Gradle (needed for the Firebase Messaging SDK): `gradle assembleRelease` with env
+  ECOMED_KEYSTORE, ECOMED_KS_PASS, ECOMED_KEY_ALIAS=ecomed (same keystore as v2.1, so no uninstall needed).
+  The old aapt2/d8 recipe above no longer applies. Firebase is initialized by hand in App.java.
+- Server: lib/fcm.js signs a service-account JWT and calls FCM HTTP v1; set env FCM_SERVICE_ACCOUNT
+  (service-account JSON). The app registers its device token at POST /api/driver/fcm-token; a new
+  hospital request triggers a data push to all registered drivers. The 15-minute poll stays as fallback.
+- Before building, move assets/ecomed-driver.apk out of the folder (Gradle would package the old APK inside the new one), then copy the new signed APK back.
