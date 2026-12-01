@@ -230,6 +230,13 @@ form.addEventListener("submit", async e => {
       })
     });
     walletBalance = res.balance;
+    if (res.queued) {
+      msg.textContent = "لا يوجد اتصال: تم حفظ الطلب على جهازك وسيُرسل تلقائياً عند عودة الإنترنت.";
+      toast("تم حفظ الطلب، في انتظار الإرسال", "info", 4500);
+      $("notes").value = "";
+      await load(true);
+      return;
+    }
     msg.textContent = `تم إرسال الطلب وخصم فاتورة بقيمة ${fmtMoney(res.invoice.totalAmount)} من رصيدك!`;
     toast(`تم تسجيل الطلب وخصم ${fmtMoney(res.invoice.totalAmount)}`, "success");
     $("notes").value = "";
