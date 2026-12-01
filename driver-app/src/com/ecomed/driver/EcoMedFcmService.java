@@ -1,5 +1,6 @@
 package com.ecomed.driver;
 
+import android.content.Intent;
 import android.content.SharedPreferences;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
@@ -31,5 +32,9 @@ public class EcoMedFcmService extends FirebaseMessagingService {
     if (!label.isEmpty()) sb.append(" — ").append(label);
     if (qty > 0) sb.append(" · ").append(qtyText).append(" كجم");
     OrderPollService.notifyUser(this, OrderPollService.ID_NEW, "طلب جديد متاح 🆕", sb.toString());
+    // Wake the open list so it refreshes instantly (no export: same-package only).
+    Intent i = new Intent(MainActivity.ACTION_NEW_ORDER);
+    i.setPackage(getPackageName());
+    sendBroadcast(i);
   }
 }

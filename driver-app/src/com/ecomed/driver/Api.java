@@ -105,6 +105,12 @@ public final class Api {
     return req("POST", DEFAULT_SERVER + "/api/driver/fcm-token/remove", cookie, o);
   }
 
+  public static Result setStatus(String cookie, String reqId, String status) {
+    JSONObject o = new JSONObject();
+    try { o.put("status", status); } catch (Exception ignored) {}
+    return req("PATCH", DEFAULT_SERVER + "/api/requests/" + reqId, cookie, o);
+  }
+
   public static Result requests(String cookie) {
     return req("GET", DEFAULT_SERVER + "/api/requests", cookie, null);
   }

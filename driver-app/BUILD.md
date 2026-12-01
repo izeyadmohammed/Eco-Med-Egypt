@@ -34,3 +34,10 @@ v2.2 (versionCode 4): instant push via Firebase Cloud Messaging (project `eco-me
 - Server: lib/fcm.js signs a service-account JWT and calls FCM HTTP v1; set env FCM_SERVICE_ACCOUNT
   (service-account JSON). The app registers its device token at POST /api/driver/fcm-token; a new
   hospital request triggers a data push to all registered drivers. The 15-minute poll stays as fallback.
+
+v2.3 (versionCode 5): قائمة الطلبات الجديدة + إصلاح زر التحديث.
+- قسم «طلبات جديدة متاحة» يعرض الطلبات (pending) فور وصولها مع زر «قبول الطلب» داخل التطبيق
+  (PATCH /api/requests/:id/status → transit)، فلم يعد القبول من الموقع فقط.
+- زر «تحديث القائمة» يعرض حالة تحميل ويؤكد النجاح، ولم يعد يُتجاهل أثناء تحميل خلفي.
+- القائمة تتحدث تلقائياً فور وصول إشعار FCM والتطبيق مفتوح (broadcast داخلي من EcoMedFcmService)،
+  إضافة إلى التحديث الدوري كل 30 ثانية أثناء فتح التطبيق.

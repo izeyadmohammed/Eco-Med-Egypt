@@ -2,7 +2,10 @@ package com.ecomed.driver;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.GradientDrawable;
@@ -35,6 +38,7 @@ public class MainActivity extends Activity {
   static final String K_MSG = "track_msg";
   static final String K_LAST = "track_last";
   static final String K_DIST = "track_dist";
+  static final String ACTION_NEW_ORDER = "com.ecomed.driver.NEW_ORDER";
 
   static final HashMap<String, String> WASTE = new HashMap<String, String>();
   static final HashMap<String, String> WASTE_ICON = new HashMap<String, String>();
@@ -58,6 +62,11 @@ public class MainActivity extends Activity {
   private int tick;
   private String lastRenderedState = "";
   private boolean loadingList;
+  private LinearLayout availSec;
+  private LinearLayout availBox;
+  private TextView availTitle;
+  private Button refreshBtn;
+  private BroadcastReceiver newOrderReceiver;
 
   private final Runnable refresher = new Runnable() {
     @Override public void run() {
@@ -77,12 +86,27 @@ public class MainActivity extends Activity {
     w.setStatusBarColor(Ui.HEADER_B);
     w.setNavigationBarColor(Ui.HEADER_B);
     prefs = getSharedPreferences(P_PREFS, MODE_PRIVATE);
+    newOrderReceiver = new BroadcastReceiver() {
+      @Override public void onReceive(Context c, Intent i) {
+        if (sessionShown) {
+          toast("وصل طلب جديد 🆕");
+          loadShipments(true);
+        }
+      }
+    };
+    IntentFilter nf = new IntentFilter(ACTION_NEW_ORDER);
+    if (Build.VERSION.SDK_INT >= 33) {
+      registerReceiver(newOrderReceiver, nf, Context.RECEIVER_NOT_EXPORTED);
+    } else {
+      registerReceiver(newOrderReceiver, nf);
+    }
     if (prefs.getString(K_COOKIE, null) != null) showSession(); else showLogin();
     handler.postDelayed(refresher, 1000);
   }
 
   @Override protected void onDestroy() {
     handler.removeCallbacks(refresher);
+    try { unregisterReceiver(newOrderReceiver); } catch (Exception ignored) {}
     super.onDestroy();
   }
 
@@ -276,16 +300,28 @@ public class MainActivity extends Activity {
       }
     });
 
+    availSec = Ui.col(this);
+    availTitle = Ui.tv(this, "طلبات جديدة متاحة", 16, Ui.INK, true);
+    availSec.addView(availTitle, Ui.lpm(this, -1, -2, 2, 0, 2, 10));
+    availBox = Ui.col(this);
+    availSec.addView(availBox, Ui.lp(-1, -2));
+    availSec.setVisibility(View.GONE);
+    content.addView(availSec, Ui.lpm(this, -1, -2, 0, 0, 0, 16));
+
     LinearLayout secRow = Ui.row(this);
     sectionTitle = Ui.tv(this, "الشحنات قيد النقل", 16, Ui.INK, true);
     LinearLayout.LayoutParams lpTitle = Ui.lp(0, -2);
     lpTitle.weight = 1;
     secRow.addView(sectionTitle, lpTitle);
-    Button refresh = Ui.btnGhost(this, "تحديث القائمة");
-    refresh.setOnClickListener(new View.OnClickListener() {
-      @Override public void onClick(View v) { loadShipments(false); }
+    refreshBtn = Ui.btnGhost(this, "تحديث القائمة");
+    refreshBtn.setOnClickListener(new View.OnClickListener() {
+      @Override public void onClick(View v) {
+        refreshBtn.setEnabled(false);
+        refreshBtn.setText("جاري التحديث…");
+        loadShipments(false);
+      }
     });
-    secRow.addView(refresh);
+    secRow.addView(refreshBtn);
     content.addView(secRow, Ui.lpm(this, -1, -2, 2, 0, 2, 10));
 
     listBox = Ui.col(this);
@@ -471,9 +507,23 @@ public class MainActivity extends Activity {
 
   // ---------------- Shipments list ----------------
 
+  private void restoreRefreshBtn() {
+    if (refreshBtn != null) {
+      refreshBtn.setEnabled(true);
+      refreshBtn.setText("تحديث القائمة");
+    }
+  }
+
   private void loadShipments(final boolean silent) {
     final String cookie = prefs.getString(K_COOKIE, null);
-    if (cookie == null || loadingList) return;
+    if (cookie == null) {
+      restoreRefreshBtn();
+      return;
+    }
+    if (loadingList) {
+      if (!silent) toast("جاري التحديث…");
+      return;
+    }
     loadingList = true;
     new Thread(new Runnable() {
       @Override public void run() {
@@ -481,6 +531,7 @@ public class MainActivity extends Activity {
         runOnUiThread(new Runnable() {
           @Override public void run() {
             loadingList = false;
+            restoreRefreshBtn();
             if (r.code == 401 || r.code == 403) {
               prefs.edit().remove(K_COOKIE).apply();
               toast("انتهت الجلسة — سجّل الدخول من جديد");
@@ -492,6 +543,7 @@ public class MainActivity extends Activity {
               return;
             }
             fillList(r.json().optJSONArray("requests"));
+            if (!silent) toast("تم تحديث القائمة");
           }
         });
       }
@@ -500,18 +552,32 @@ public class MainActivity extends Activity {
 
   private void fillList(JSONArray arr) {
     listBox.removeAllViews();
+    if (availBox != null) availBox.removeAllViews();
     final String trackingId = prefs.getString(K_REQ, "");
     final String state = prefs.getString(K_STATE, "idle");
     int count = 0;
+    int avail = 0;
     if (arr != null) {
       for (int i = 0; i < arr.length(); i++) {
         JSONObject o = arr.optJSONObject(i);
         if (o == null) continue;
-        if (!"transit".equals(o.optString("status", ""))) continue;
+        String st = o.optString("status", "");
+        if ("pending".equals(st)) {
+          avail++;
+          if (availBox != null) {
+            availBox.addView(pendingCard(o), Ui.lpm(this, -1, -2, 0, 0, 0, 12));
+          }
+          continue;
+        }
+        if (!"transit".equals(st)) continue;
         count++;
         listBox.addView(shipmentCard(o, trackingId, state),
             Ui.lpm(this, -1, -2, 0, 0, 0, 12));
       }
+    }
+    if (availSec != null) {
+      availSec.setVisibility(avail > 0 ? View.VISIBLE : View.GONE);
+      availTitle.setText("طلبات جديدة متاحة (" + avail + ")");
     }
     sectionTitle.setText("الشحنات قيد النقل (" + count + ")");
     if (count == 0) {
@@ -526,12 +592,80 @@ public class MainActivity extends Activity {
       TextView t1 = Ui.tv(this, "لا توجد شحنات قيد النقل حالياً", 14.5f, Ui.INK, true);
       t1.setGravity(Gravity.CENTER);
       empty.addView(t1, Ui.lpm(this, -1, -2, 0, 8, 0, 0));
-      TextView t2 = Ui.tv(this, "اقبل شحنة من الموقع أولاً (قبول وبدء النقل) ثم حدّث القائمة هنا",
+      TextView t2 = Ui.tv(this, "اقبل طلباً جديداً من قائمة «طلبات جديدة متاحة» أعلاه أو من الموقع، ثم ابدأ التتبع من هنا",
           12.5f, Ui.MUTED, false);
       t2.setGravity(Gravity.CENTER);
       empty.addView(t2, Ui.lpm(this, -1, -2, 0, 4, 0, 0));
       listBox.addView(empty);
     }
+  }
+
+  private View pendingCard(final JSONObject req) {
+    final String id = req.optString("id", "");
+
+    LinearLayout card = Ui.col(this);
+    card.setBackground(Ui.roundStroke(this, Ui.CARD, Ui.ACCENT, 1.5f, 18));
+    card.setElevation(Ui.dp(this, 3));
+    int p = Ui.dp(this, 16);
+    card.setPadding(p, p, p, p);
+
+    LinearLayout top = Ui.row(this);
+    String hosp = req.optString("hospital_name", "مستشفى");
+    TextView name = Ui.tv(this, hosp, 15.5f, Ui.INK, true);
+    LinearLayout.LayoutParams lpName = Ui.lp(0, -2);
+    lpName.weight = 1;
+    top.addView(name, lpName);
+    top.addView(Ui.chip(this, "متاح", 0xFFFFFFFF, Ui.ACCENT));
+    card.addView(top);
+
+    String waste = req.optString("waste_type", "");
+    String wasteLabel = WASTE.containsKey(waste) ? WASTE.get(waste) : waste;
+    String icon = WASTE_ICON.containsKey(waste) ? WASTE_ICON.get(waste) : "♻️";
+    double qty = req.optDouble("quantity", 0);
+    card.addView(Ui.tv(this, icon + "  " + wasteLabel + " — " + trimNum(qty) + " كجم",
+        13, Ui.MUTED, false), Ui.lpm(this, -1, -2, 0, 8, 0, 0));
+
+    LinearLayout bottom = Ui.row(this);
+    bottom.addView(Ui.chip(this, shortId(id), Ui.MUTED, 0xFFEDF3F2));
+    View spacer = new View(this);
+    LinearLayout.LayoutParams lpSp = Ui.lp(0, 1);
+    lpSp.weight = 1;
+    bottom.addView(spacer, lpSp);
+    final Button act = Ui.btn(this, "قبول الطلب", true);
+    act.setTextSize(13.5f);
+    int bpv = Ui.dp(this, 9), bph = Ui.dp(this, 14);
+    act.setPadding(bph, bpv, bph, bpv);
+    act.setOnClickListener(new View.OnClickListener() {
+      @Override public void onClick(View v) { acceptOrder(id, act); }
+    });
+    bottom.addView(act);
+    card.addView(bottom, Ui.lpm(this, -1, -2, 0, 12, 0, 0));
+    return card;
+  }
+
+  private void acceptOrder(final String id, final Button btn) {
+    final String cookie = prefs.getString(K_COOKIE, null);
+    if (cookie == null) return;
+    btn.setEnabled(false);
+    btn.setText("جاري القبول…");
+    new Thread(new Runnable() {
+      @Override public void run() {
+        final Api.Result r = Api.setStatus(cookie, id, "transit");
+        runOnUiThread(new Runnable() {
+          @Override public void run() {
+            if (r.code == 200) {
+              toast("تم قبول الطلب — ابدأ التتبع المباشر من القائمة");
+              loadShipments(true);
+              return;
+            }
+            btn.setEnabled(true);
+            btn.setText("قبول الطلب");
+            toast(r.code == -1 ? Api.errorFrom(r) : "تعذر قبول الطلب: " + Api.errorFrom(r));
+            if (r.code == 400) loadShipments(true);
+          }
+        });
+      }
+    }).start();
   }
 
   private View shipmentCard(final JSONObject req, String trackingId, String state) {
