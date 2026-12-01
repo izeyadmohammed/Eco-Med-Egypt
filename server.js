@@ -281,6 +281,9 @@ app.post('/api/auth/forgot-password', resetLimiter, async (req, res) => {
     if (!result.ok) {
       return res.status(result.status || 400).json({ error: result.error });
     }
+    if (!result.found) {
+      return res.status(404).json({ error: 'هذا البريد الإلكتروني غير مسجل لدينا. تأكد من كتابته بشكل صحيح.' });
+    }
     let previewCode = null;
     if (result.found) {
       if (hasEmailProvider()) {
@@ -295,7 +298,7 @@ app.post('/api/auth/forgot-password', resetLimiter, async (req, res) => {
     }
     res.json({
       ok: true,
-      message: 'إذا كان البريد الإلكتروني مسجلاً لدينا، فقد تم إرسال كود التحقق إليه (صالح لمدة 10 دقائق).',
+      message: 'تم إرسال كود التحقق إلى بريدك الإلكتروني (صالح لمدة 10 دقائق).',
       ...(previewCode ? { previewCode } : {}),
     });
   } catch (err) {
