@@ -29,6 +29,50 @@ const COOKIE_NAME = 'ecomed_session';
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '8mb' }));
 
+// Basic security headers on every response
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+  );
+  if (req.secure || req.get('x-forwarded-proto') === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
+// Simple fixed-window in-memory rate limiter (per client IP)
+function rateLimit({ windowMs, max, message }) {
+  const hits = new Map();
+  const timer = setInterval(() => hits.clear(), windowMs);
+  if (timer.unref) timer.unref();
+  return (req, res, next) => {
+    const key = req.ip || req.socket.remoteAddress || 'unknown';
+    const n = (hits.get(key) || 0) + 1;
+    hits.set(key, n);
+    if (n > max) {
+      res.setHeader('Retry-After', String(Math.ceil(windowMs / 1000)));
+      return res.status(429).json({ error: message });
+    }
+    next();
+  };
+}
+
+const authLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 10,
+  message: 'محاولات كثيرة جداً. حاول مرة أخرى بعد 10 دقائق.',
+});
+const resetLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 5,
+  message: 'طلبات كثيرة جداً. حاول مرة أخرى بعد 10 دقائق.',
+});
+
 // Block access to internal backend files, data store, and env files
 app.use((req, res, next) => {
   const p = req.path.toLowerCase();
@@ -41,6 +85,8 @@ app.use((req, res, next) => {
     p.endsWith('.bak') ||
     p === '/package.json' ||
     p === '/server.js' ||
+    p === '/dockerfile' ||
+    p.startsWith('/dockerfile') ||
     p.startsWith('/.git') ||
     p === '/bun.lock' ||
     p === '/package-lock.json'
@@ -175,7 +221,7 @@ app.post('/api/auth/admin-claim', (req, res) => {
   res.json({ user: result.user });
 });
 
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', authLimiter, async (req, res) => {
   try {
     const { phone, password } = req.body || {};
     const result = await store.authenticate(phone, password);
@@ -224,7 +270,7 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/auth/forgot-password', async (req, res) => {
+app.post('/api/auth/forgot-password', resetLimiter, async (req, res) => {
   try {
     if (!hasEmailProvider() && !sb.isMockMode()) {
       return res.status(503).json({
@@ -257,7 +303,7 @@ app.post('/api/auth/forgot-password', async (req, res) => {
   }
 });
 
-app.post('/api/auth/reset-password', async (req, res) => {
+app.post('/api/auth/reset-password', resetLimiter, async (req, res) => {
   try {
     const result = await store.confirmPasswordReset(
       {
