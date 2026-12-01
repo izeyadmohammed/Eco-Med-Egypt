@@ -2,7 +2,8 @@
 
 Native Android app (Java, no external deps). UI is built programmatically in
 `src/com/ecomed/driver/` — MainActivity (login + shipments + tracking controls),
-TrackingService (foreground GPS posting), Ui (design system), Api (HTTP).
+TrackingService (foreground GPS posting), OrderPollService (background new-order
+notifications via JobScheduler every ~15 min), Ui (design system), Api (HTTP).
 
 Build (Linux, no Android Studio needed):
 1. Android platform jar: dl.google.com/android/repository/platform-35_r02.zip
@@ -16,5 +17,12 @@ Build (Linux, no Android Studio needed):
     # add classes.dex to app-unaligned.apk (stored), then zipalign -f 4, then apksigner sign
 
 Signed APK goes to `assets/ecomed-driver.apk` (served at /download/driver-app).
-The v2.0 signing key is new: v1 must be uninstalled before installing v2.0.
-Keystore is NOT committed (public repo) — regenerate with keytool if lost.
+
+Notes:
+- v2.1 (versionCode 3): background notifications for new/cancelled orders
+  (OrderPollService, polled — no Firebase), and the Api client now sends
+  `X-Requested-With: EcoMed` (required by the server's CSRF middleware for POST).
+- The signing key changes between v1, v2.0 and v2.1 — uninstall the old app
+  before installing a newer one. The v2.1 keystore is NOT committed (public
+  repo); it is backed up in the owner's Google Drive as `ecomed-driver.keystore`,
+  and its password is in the vault entry "Eco-Med driver keystore".

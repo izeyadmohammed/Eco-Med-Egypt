@@ -54,7 +54,8 @@ public final class Api {
       c.setConnectTimeout(15000);
       c.setReadTimeout(20000);
       c.setRequestProperty("Accept", "application/json");
-      c.setRequestProperty("X-Requested-With", "XMLHttpRequest");
+      // الخادم يرفض طلبات POST بدون هذا الترويسة (حماية CSRF)
+      c.setRequestProperty("X-Requested-With", "EcoMed");
       if (cookie != null) c.setRequestProperty("Cookie", cookie);
       if (payload != null) {
         c.setDoOutput(true);

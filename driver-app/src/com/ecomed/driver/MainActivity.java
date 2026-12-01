@@ -19,6 +19,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.HashMap;
@@ -35,8 +36,8 @@ public class MainActivity extends Activity {
   static final String K_LAST = "track_last";
   static final String K_DIST = "track_dist";
 
-  private static final HashMap<String, String> WASTE = new HashMap<String, String>();
-  private static final HashMap<String, String> WASTE_ICON = new HashMap<String, String>();
+  static final HashMap<String, String> WASTE = new HashMap<String, String>();
+  static final HashMap<String, String> WASTE_ICON = new HashMap<String, String>();
   static {
     WASTE.put("glass", "زجاج طبي"); WASTE_ICON.put("glass", "🧪");
     WASTE.put("pharmaceutical", "أدوية منتهية الصلاحية"); WASTE_ICON.put("pharmaceutical", "💊");
@@ -184,6 +185,7 @@ public class MainActivity extends Activity {
                   SharedPreferences.Editor ed = prefs.edit();
                   if (r.cookie != null) ed.putString(K_COOKIE, r.cookie);
                   ed.putString(K_NAME, name);
+                  ed.putString(OrderPollService.K_UID, user != null ? user.optString("id", "") : "");
                   ed.apply();
                   showSession();
                 } else {
@@ -244,6 +246,36 @@ public class MainActivity extends Activity {
     statusCard = Ui.card(this);
     content.addView(statusCard, Ui.lpm(this, -1, -2, 0, 0, 0, 16));
 
+    LinearLayout notifCard = Ui.card(this);
+    LinearLayout nrow = Ui.row(this);
+    LinearLayout ntc = Ui.col(this);
+    ntc.addView(Ui.tv(this, "🔔 إشعارات الطلبات الجديدة", 15.5f, Ui.INK, true));
+    ntc.addView(Ui.tv(this,
+        "تنبيه عند ظهور طلب جديد أو إلغاء شحنة مسندة إليك، حتى لو التطبيق مقفول (فحص كل 15 دقيقة تقريباً)",
+        12, Ui.MUTED, false), Ui.lpm(this, -1, -2, 0, 3, 0, 0));
+    LinearLayout.LayoutParams lpNtc = Ui.lp(0, -2);
+    lpNtc.weight = 1;
+    nrow.addView(ntc, lpNtc);
+    final Switch notifSwitch = new Switch(this);
+    notifSwitch.setChecked(prefs.getBoolean(OrderPollService.K_ENABLED, true));
+    nrow.addView(notifSwitch);
+    notifCard.addView(nrow);
+    content.addView(notifCard, Ui.lpm(this, -1, -2, 0, 0, 0, 16));
+    notifSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+      @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+        prefs.edit().putBoolean(OrderPollService.K_ENABLED, on).apply();
+        if (on) {
+          OrderPollService.schedule(MainActivity.this);
+          maybeAskNotifPermission();
+          seedNotifState();
+          toast("تم تفعيل إشعارات الطلبات الجديدة");
+        } else {
+          OrderPollService.cancel(MainActivity.this);
+          toast("تم إيقاف إشعارات الطلبات الجديدة");
+        }
+      }
+    });
+
     LinearLayout secRow = Ui.row(this);
     sectionTitle = Ui.tv(this, "الشحنات قيد النقل", 16, Ui.INK, true);
     LinearLayout.LayoutParams lpTitle = Ui.lp(0, -2);
@@ -277,10 +309,12 @@ public class MainActivity extends Activity {
 
     updateStatus();
     loadShipments(false);
+    ensureNotifSetup();
   }
 
   private void doLogout() {
     final String cookie = prefs.getString(K_COOKIE, null);
+    OrderPollService.cancel(this);
     prefs.edit().clear().apply();
     stopTrackingService(false);
     if (cookie != null) {
@@ -289,6 +323,30 @@ public class MainActivity extends Activity {
       }).start();
     }
     showLogin();
+  }
+
+  // ---------------- New-order notifications ----------------
+
+  private void maybeAskNotifPermission() {
+    if (Build.VERSION.SDK_INT >= 33
+        && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED) {
+      requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 43);
+    }
+  }
+
+  private void seedNotifState() {
+    if (prefs.getBoolean(OrderPollService.K_SEEDED, false)) return;
+    new Thread(new Runnable() {
+      @Override public void run() { OrderPollService.poll(MainActivity.this); }
+    }).start();
+  }
+
+  private void ensureNotifSetup() {
+    if (!prefs.getBoolean(OrderPollService.K_ENABLED, true)) return;
+    OrderPollService.schedule(this);
+    maybeAskNotifPermission();
+    seedNotifState();
   }
 
   // ---------------- Status card ----------------
