@@ -610,7 +610,7 @@ app.post('/api/tracking/:id', trackingLimiter, requireAuth(['transport']), async
   try {
     const result = await store.addTrackingPoint(req.params.id, req.user, req.body || {});
     if (!result.ok) return res.status(result.status || 400).json({ error: result.error });
-    res.json({ ok: true, latest: result.latest });
+    res.json({ ok: true, latest: result.latest, auto_arrived: result.auto_arrived || null });
   } catch (err) {
     res.status(500).json({ error: err.message || 'خطأ أثناء حفظ الموقع' });
   }

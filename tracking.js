@@ -42,6 +42,7 @@ function render(t) {
   $("tStatus").textContent = STATUS[t.status] || t.status || "—";
   $("tHospital").textContent = t.hospital_name || "—";
   $("tCompany").textContent = t.transport_company_name || "بانتظار شركة النقل";
+  $("tDistance").textContent = t.distance_m == null ? "—" : (t.distance_m >= 1000 ? (t.distance_m / 1000).toFixed(1) + " كم" : t.distance_m + " م");
   $("tStarted").textContent = t.started_at ? fmtDate(t.started_at) : "—";
 
   const badge = $("trackLiveBadge");
@@ -83,7 +84,7 @@ function render(t) {
   } else if (t.status === "arrived") {
     badge.className = "status status-arrived";
     badge.innerHTML = '<span class="live-dot off"></span>وصلت الشحنة للمنشأة';
-    $("trackNote").textContent = latest ? "آخر موقع معروف للسيارة قبل الوصول." : "لم يصل أي موقع مسجل لهذه الرحلة.";
+    $("trackNote").textContent = t.auto_arrived_at ? "تم تسجيل الوصول تلقائياً لأن السيارة وصلت لموقع المستشفى." : latest ? "آخر موقع معروف للسيارة قبل الوصول." : "لم يصل أي موقع مسجل لهذه الرحلة.";
   } else if (t.status === "closed") {
     badge.className = "status status-closed";
     badge.innerHTML = '<span class="live-dot off"></span>اكتمل التسليم';
