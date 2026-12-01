@@ -16,13 +16,14 @@ import {
 } from './lib/domain.js';
 import { store } from './lib/store.js';
 import * as sb from './lib/supabase.js';
+import { hasEmailProvider, sendPasswordResetEmail } from './lib/email.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update('ecomed-session:' + (process.env.SUPABASE_KEY || 'dev')).digest('hex');
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const COOKIE_NAME = 'ecomed_session';
 
 app.set('trust proxy', 1);
@@ -221,6 +222,56 @@ app.get('/api/auth/me', async (req, res) => {
 app.post('/api/auth/logout', (req, res) => {
   clearSessionCookie(req, res);
   res.json({ ok: true });
+});
+
+app.post('/api/auth/forgot-password', async (req, res) => {
+  try {
+    if (!hasEmailProvider() && !sb.isMockMode()) {
+      return res.status(503).json({
+        error: 'خدمة إرسال البريد غير مفعّلة حالياً. تواصل مع إدارة المنصة لتغيير كلمة المرور.',
+      });
+    }
+    const result = await store.createPasswordResetCode(req.body?.email, SESSION_SECRET);
+    if (!result.ok) {
+      return res.status(result.status || 400).json({ error: result.error });
+    }
+    let previewCode = null;
+    if (result.found) {
+      if (hasEmailProvider()) {
+        await sendPasswordResetEmail({
+          to: result.account.email,
+          name: result.account.name,
+          code: result.code,
+        });
+      } else if (sb.isMockMode()) {
+        previewCode = result.code;
+      }
+    }
+    res.json({
+      ok: true,
+      message: 'إذا كان البريد الإلكتروني مسجلاً لدينا، فقد تم إرسال كود التحقق إليه (صالح لمدة 10 دقائق).',
+      ...(previewCode ? { previewCode } : {}),
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'تعذّر إرسال كود التحقق: ' + err.message });
+  }
+});
+
+app.post('/api/auth/reset-password', async (req, res) => {
+  try {
+    const result = await store.confirmPasswordReset(
+      {
+        email: req.body?.email,
+        code: req.body?.code,
+        newPassword: req.body?.newPassword,
+      },
+      SESSION_SECRET
+    );
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    res.json({ ok: true, message: 'تم تغيير كلمة المرور بنجاح! يمكنك تسجيل الدخول الآن.' });
+  } catch (err) {
+    res.status(500).json({ error: 'تعذّر تحديث كلمة المرور: ' + err.message });
+  }
 });
 
 // --- Public / Shared Config & Leaderboard ---

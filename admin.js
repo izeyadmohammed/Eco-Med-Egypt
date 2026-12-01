@@ -69,6 +69,7 @@ function drawHospitals() {
     const matchQ = !q ||
       (u.hospital_name || "").toLowerCase().includes(q) ||
       (u.phone || "").includes(q) ||
+      (u.email || "").toLowerCase().includes(q) ||
       (u.address || "").toLowerCase().includes(q);
     return matchSt && matchType && matchQ;
   });
@@ -91,6 +92,7 @@ function drawHospitals() {
         </div>
         <div class="hospital-meta">
           <span>📞 <a href="tel:${esc(u.phone)}" dir="ltr" class="ltr-inline">${esc(u.phone)}</a></span>
+          ${u.email ? `<span>📧 <span dir="ltr" class="ltr-inline">${esc(u.email)}</span></span>` : ""}
           <span class="hosp-address">📍 ${esc(u.address)}</span>
           <a href="${esc(safeUrl(u.location))}" target="_blank" rel="noopener noreferrer">🗺️ الخريطة ↗</a>
         </div>
@@ -123,6 +125,7 @@ function drawTransports() {
     const matchQ = !q ||
       (t.company_name || "").toLowerCase().includes(q) ||
       (t.phone || "").includes(q) ||
+      (t.email || "").toLowerCase().includes(q) ||
       (t.license_number || "").toLowerCase().includes(q);
     return matchSt && matchQ;
   });
@@ -145,6 +148,7 @@ function drawTransports() {
         </div>
         <div class="hospital-meta">
           <span>📞 <a href="tel:${esc(t.phone)}" dir="ltr" class="ltr-inline">${esc(t.phone)}</a></span>
+          ${t.email ? `<span>📧 <span dir="ltr" class="ltr-inline">${esc(t.email)}</span></span>` : ""}
           <span class="hosp-address">📍 ${esc(t.address)}</span>
         </div>
         <div class="hospital-meta">

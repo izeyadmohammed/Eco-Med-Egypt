@@ -40,6 +40,9 @@
         <input id="password" type="password" autocomplete="current-password" placeholder="••••••••" required>
         <button type="button" id="togglePass" class="button button-secondary" aria-label="إظهار كلمة المرور">👁️</button>
       </div>
+      <div class="forgot-row">
+        <button type="button" id="forgotPassBtn" class="forgot-link">نسيت كلمة المرور؟</button>
+      </div>
 
       <button class="button button-primary" type="submit">دخول إلى المنصة</button>
       <p id="message" class="form-message" role="alert"></p>
@@ -61,6 +64,47 @@
     <p class="auth-switch">حساب جديد؟ <a href="register.html">تسجيل مستشفى أو شركة نقل</a></p>
   </div>
 </main>
+
+<!-- نافذة استعادة كلمة المرور عبر البريد الإلكتروني -->
+<div id="forgotModal" class="modal-backdrop" hidden>
+  <div class="modal-card" style="max-width:440px;">
+    <div class="modal-header">
+      <h3>🔑 استعادة كلمة المرور</h3>
+      <button type="button" class="modal-close" id="closeForgotModal" aria-label="إغلاق">✕</button>
+    </div>
+
+    <form id="forgotRequestForm">
+      <p class="auth-sub" style="margin-bottom:10px;">أدخل البريد الإلكتروني المسجّل بالحساب وسنرسل لك كود تحقق من 6 أرقام.</p>
+      <label for="forgotEmail">البريد الإلكتروني</label>
+      <input id="forgotEmail" type="email" autocomplete="email" placeholder="example@domain.com" required>
+      <button class="button button-primary" type="submit">إرسال كود التحقق</button>
+      <p id="forgotReqMsg" class="form-message" role="alert"></p>
+    </form>
+
+    <form id="forgotResetForm" hidden>
+      <p class="auth-sub" style="margin-bottom:10px;">أدخل الكود المرسل إلى <strong id="forgotTargetEmail" dir="ltr"></strong> واختر كلمة مرور جديدة.</p>
+
+      <div id="forgotPreviewBox" class="preview-otp-box" hidden>
+        <span>وضع المعاينة المحلي (بدون خادم بريد): الكود التجريبي</span>
+        <strong id="forgotPreviewCode" dir="ltr"></strong>
+      </div>
+
+      <label for="resetCode">كود التحقق (6 أرقام)</label>
+      <input id="resetCode" type="text" inputmode="numeric" pattern="^[0-9]{6}$" maxlength="6" placeholder="000000" dir="ltr" required>
+
+      <label for="resetNewPass">كلمة المرور الجديدة (6 أحرف على الأقل)</label>
+      <input id="resetNewPass" type="password" minlength="6" autocomplete="new-password" placeholder="••••••" required>
+
+      <button class="button button-primary" type="submit">تأكيد وتغيير كلمة المرور</button>
+      <div class="modal-actions" style="margin-top:10px;">
+        <button type="button" id="forgotResendBtn" class="button button-secondary button-sm">إعادة إرسال الكود</button>
+        <button type="button" id="forgotBackBtn" class="button button-secondary button-sm">تغيير البريد</button>
+      </div>
+      <p id="forgotResetMsg" class="form-message" role="alert"></p>
+    </form>
+  </div>
+</div>
+
 <script src="auth.js?v=3"></script>
 </body>
 </html>

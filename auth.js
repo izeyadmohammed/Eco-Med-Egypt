@@ -141,6 +141,135 @@ if (loginForm) {
       btn.disabled = false;
     }
   });
+
+  // استعادة كلمة المرور عبر البريد الإلكتروني
+  const forgotBtn = document.getElementById("forgotPassBtn");
+  const forgotModal = document.getElementById("forgotModal");
+  const closeForgotModal = document.getElementById("closeForgotModal");
+  const forgotReqForm = document.getElementById("forgotRequestForm");
+  const forgotResetForm = document.getElementById("forgotResetForm");
+  const forgotEmailInput = document.getElementById("forgotEmail");
+  const forgotReqMsg = document.getElementById("forgotReqMsg");
+  const forgotResetMsg = document.getElementById("forgotResetMsg");
+  const forgotTargetEmail = document.getElementById("forgotTargetEmail");
+  const forgotPreviewBox = document.getElementById("forgotPreviewBox");
+  const forgotPreviewCode = document.getElementById("forgotPreviewCode");
+  const forgotBackBtn = document.getElementById("forgotBackBtn");
+  const forgotResendBtn = document.getElementById("forgotResendBtn");
+  let activeResetEmail = "";
+
+  const openForgotModal = () => {
+    if (!forgotModal) return;
+    forgotReqForm.hidden = false;
+    forgotResetForm.hidden = true;
+    forgotPreviewBox.hidden = true;
+    forgotPreviewCode.textContent = "";
+    showMsg(forgotReqMsg, "");
+    showMsg(forgotResetMsg, "");
+    forgotModal.hidden = false;
+    forgotEmailInput.focus();
+  };
+
+  const closeForgot = () => {
+    if (forgotModal) forgotModal.hidden = true;
+  };
+
+  if (forgotBtn) forgotBtn.addEventListener("click", openForgotModal);
+  if (closeForgotModal) closeForgotModal.addEventListener("click", closeForgot);
+  if (forgotModal) {
+    forgotModal.addEventListener("click", e => {
+      if (e.target === forgotModal) closeForgot();
+    });
+  }
+
+  async function requestResetOtp(email) {
+    const res = await apiFetch("/api/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email })
+    });
+    activeResetEmail = email;
+    forgotTargetEmail.textContent = email;
+    if (res.previewCode) {
+      forgotPreviewCode.textContent = res.previewCode;
+      forgotPreviewBox.hidden = false;
+    } else {
+      forgotPreviewCode.textContent = "";
+      forgotPreviewBox.hidden = true;
+    }
+    forgotReqForm.hidden = true;
+    forgotResetForm.hidden = false;
+    showMsg(forgotResetMsg, res.message);
+    document.getElementById("resetCode").focus();
+  }
+
+  if (forgotReqForm) {
+    forgotReqForm.addEventListener("submit", async e => {
+      e.preventDefault();
+      const btn = forgotReqForm.querySelector("button[type=submit]");
+      const email = forgotEmailInput.value.trim();
+      btn.disabled = true;
+      showMsg(forgotReqMsg, "جاري إرسال كود التحقق...");
+      try {
+        await requestResetOtp(email);
+      } catch (err) {
+        showMsg(forgotReqMsg, err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
+  if (forgotBackBtn) {
+    forgotBackBtn.addEventListener("click", () => {
+      forgotResetForm.hidden = true;
+      forgotReqForm.hidden = false;
+      showMsg(forgotReqMsg, "");
+    });
+  }
+
+  if (forgotResendBtn) {
+    forgotResendBtn.addEventListener("click", async () => {
+      if (!activeResetEmail) return;
+      forgotResendBtn.disabled = true;
+      showMsg(forgotResetMsg, "جاري إعادة إرسال الكود...");
+      try {
+        await requestResetOtp(activeResetEmail);
+        toast("تم إرسال كود جديد", "info");
+      } catch (err) {
+        showMsg(forgotResetMsg, err.message, true);
+      } finally {
+        forgotResendBtn.disabled = false;
+      }
+    });
+  }
+
+  if (forgotResetForm) {
+    forgotResetForm.addEventListener("submit", async e => {
+      e.preventDefault();
+      const btn = forgotResetForm.querySelector("button[type=submit]");
+      btn.disabled = true;
+      showMsg(forgotResetMsg, "جاري التحقق وتحديث كلمة المرور...");
+      try {
+        const res = await apiFetch("/api/auth/reset-password", {
+          method: "POST",
+          body: JSON.stringify({
+            email: activeResetEmail,
+            code: document.getElementById("resetCode").value.trim(),
+            newPassword: document.getElementById("resetNewPass").value
+          })
+        });
+        toast(res.message || "تم تغيير كلمة المرور بنجاح", "success");
+        forgotResetForm.reset();
+        forgotReqForm.reset();
+        closeForgot();
+        showMsg(msg, res.message);
+      } catch (err) {
+        showMsg(forgotResetMsg, err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
 }
 
 // تسجيل مستشفى (حكومي / خاص)
@@ -172,6 +301,7 @@ if (registerForm) {
           hospital_name: registerForm.hospitalName.value.trim(),
           hospital_type: hospitalType,
           phone: registerForm.phone.value.trim(),
+          email: registerForm.hospitalEmail.value.trim(),
           password: registerForm.password.value,
           address: registerForm.address.value.trim(),
           location: registerForm.location.value.trim(),
@@ -216,6 +346,7 @@ if (transportRegisterForm) {
         body: JSON.stringify({
           company_name: document.getElementById("trCompanyName").value.trim(),
           phone: document.getElementById("trPhone").value.trim(),
+          email: document.getElementById("trEmail").value.trim(),
           address: document.getElementById("trAddress").value.trim(),
           license_number: document.getElementById("trLicenseNumber").value.trim(),
           fleet_types: fleet,
