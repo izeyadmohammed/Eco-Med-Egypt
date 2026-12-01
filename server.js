@@ -223,8 +223,8 @@ app.post('/api/auth/admin-claim', (req, res) => {
 
 app.post('/api/auth/login', authLimiter, async (req, res) => {
   try {
-    const { phone, password } = req.body || {};
-    const result = await store.authenticate(phone, password);
+    const { phone, identifier, password } = req.body || {};
+    const result = await store.authenticate(identifier || phone, password);
     if (!result.ok) return res.status(401).json({ error: result.error });
     setSessionCookie(req, res, result.user);
     res.json({ user: result.user });

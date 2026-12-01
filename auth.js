@@ -131,7 +131,7 @@ if (loginForm) {
       const res = await apiFetch("/api/auth/login", {
         method: "POST",
         body: JSON.stringify({
-          phone: loginForm.phone.value.trim(),
+          identifier: loginForm.phone.value.trim(),
           password: loginForm.password.value
         })
       });
