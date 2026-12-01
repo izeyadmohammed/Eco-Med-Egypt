@@ -33,8 +33,8 @@
     <p class="auth-sub">اختر نوع الجهة ثم أكمل البيانات المطلوبة للتفعيل.</p>
 
     <div class="mode-tabs" role="tablist" aria-label="نوع التسجيل">
-      <button type="button" role="tab" id="tabHospital" class="mode-tab active" aria-selected="true">🏥 تسجيل مستشفى</button>
-      <button type="button" role="tab" id="tabTransport" class="mode-tab" aria-selected="false">🚚 تسجيل شركة نقل</button>
+      <button type="button" role="tab" id="tabHospital" class="mode-tab active" aria-selected="true">تسجيل مستشفى</button>
+      <button type="button" role="tab" id="tabTransport" class="mode-tab" aria-selected="false">تسجيل شركة نقل</button>
     </div>
 
     <!-- نموذج تسجيل مستشفى -->
@@ -45,14 +45,14 @@
       <label for="hospitalType">نوع المستشفى</label>
       <select id="hospitalType" required>
         <option value="">— اختر نوع المستشفى —</option>
-        <option value="government">🏛️ مستشفى حكومي (دعم إضافي 10% على الفواتير)</option>
-        <option value="private">🏥 مستشفى خاص / مركز طبي خاص</option>
+        <option value="government">مستشفى حكومي (دعم إضافي 10% على الفواتير)</option>
+        <option value="private">مستشفى خاص / مركز طبي خاص</option>
       </select>
 
       <label for="phone">رقم الهاتف للتواصل والدخول</label>
       <input id="phone" type="tel" inputmode="tel" pattern="^01[0125][0-9]{8}$" placeholder="01XXXXXXXXX" required>
 
-      <label for="hospitalEmail">البريد الإلكتروني (لاستعادة كلمة المرور)</label>
+      <label for="hospitalEmail">البريد الإلكتروني</label>
       <input id="hospitalEmail" type="email" autocomplete="email" placeholder="hospital@example.com" required>
 
       <label for="address">العنوان التفصيلي</label>
@@ -61,7 +61,7 @@
       <label for="location">رابط الموقع على خرائط جوجل (GPS)</label>
       <div class="input-with-btn">
         <input id="location" type="url" pattern="https?://.+" placeholder="https://maps.google.com/..." required>
-        <button type="button" id="detectGpsBtn" class="button button-secondary" title="تحديد موقعي الحالي تلقائياً">📍 موقعي</button>
+        <button type="button" id="detectGpsBtn" class="button button-secondary" title="تحديد موقعي الحالي تلقائياً">موقعي</button>
       </div>
 
       <label for="taxRegistry">صورة السجل الضريبي / البطاقة الضريبية</label>
@@ -82,7 +82,7 @@
       <label for="trPhone">رقم الهاتف للتواصل والدخول</label>
       <input id="trPhone" type="tel" inputmode="tel" pattern="^01[0125][0-9]{8}$" placeholder="01XXXXXXXXX" required>
 
-      <label for="trEmail">البريد الإلكتروني (لاستعادة كلمة المرور)</label>
+      <label for="trEmail">البريد الإلكتروني</label>
       <input id="trEmail" type="email" autocomplete="email" placeholder="company@example.com" required>
 
       <label for="trAddress">عنوان المقر الرئيسي</label>
@@ -93,10 +93,10 @@
 
       <label>أنواع سيارات النقل المتوفرة بالأسطول</label>
       <div class="fleet-checks" id="fleetChecks">
-        <label class="fleet-check"><input type="checkbox" name="fleet" value="small_van" checked> 🚐 فان طبي سريع (حتى 150 كجم)</label>
-        <label class="fleet-check"><input type="checkbox" name="fleet" value="refrigerated" checked> ❄️ سيارة مبردة للمخلفات البيولوجية</label>
-        <label class="fleet-check"><input type="checkbox" name="fleet" value="sealed_truck"> 🚛 شاحنة طبية مغلقة عالية الأمان</label>
-        <label class="fleet-check"><input type="checkbox" name="fleet" value="hazmat_heavy"> ☣️ شاحنة نقل ثقيل للمواد الخطرة</label>
+        <label class="fleet-check"><input type="checkbox" name="fleet" value="small_van" checked> فان طبي سريع (حتى 150 كجم)</label>
+        <label class="fleet-check"><input type="checkbox" name="fleet" value="refrigerated" checked> سيارة مبردة للمخلفات البيولوجية</label>
+        <label class="fleet-check"><input type="checkbox" name="fleet" value="sealed_truck"> شاحنة طبية مغلقة عالية الأمان</label>
+        <label class="fleet-check"><input type="checkbox" name="fleet" value="hazmat_heavy"> شاحنة نقل ثقيل للمواد الخطرة</label>
       </div>
 
       <label for="trLicenseDoc">صورة ترخيص نقل المخلفات الطبية (اختياري)</label>
