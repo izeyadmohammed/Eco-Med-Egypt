@@ -1110,3 +1110,5 @@ tbody tr:last-child td { border-bottom: 0; }
   letter-spacing: 3px;
   color: var(--accent);
 }
+
+#togglePass { display: inline-flex; align-items: center; justify-content: center; }

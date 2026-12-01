@@ -42,10 +42,10 @@ window.WASTE_RATES = {
 };
 
 window.VEHICLES = {
-  small_van: { label: "فان طبي سريع", icon: "🚐", baseFee: 150, capacity: "حتى 150 كجم" },
-  refrigerated: { label: "سيارة مبردة للمخلفات البيولوجية", icon: "❄️", baseFee: 300, capacity: "حتى 500 كجم" },
-  sealed_truck: { label: "شاحنة طبية مغلقة عالية الأمان", icon: "🚛", baseFee: 450, capacity: "حتى 1500 كجم" },
-  hazmat_heavy: { label: "شاحنة نقل ثقيل للمواد الخطرة", icon: "☣️", baseFee: 650, capacity: "حتى 5000 كجم" }
+  small_van: { label: "سيارة ربع نقل", icon: "🚐", baseFee: 150, capacity: "حتى 150 كجم" },
+  refrigerated: { label: "سيارة ثلاجة للمخلفات البيولوجية", icon: "❄️", baseFee: 300, capacity: "حتى 500 كجم" },
+  sealed_truck: { label: "سيارة نقل مغلقة (جامبو) عالية الأمان", icon: "🚛", baseFee: 450, capacity: "حتى 1500 كجم" },
+  hazmat_heavy: { label: "تريلا نقل ثقيل للمواد الخطرة", icon: "☣️", baseFee: 650, capacity: "حتى 5000 كجم" }
 };
 
 window.HOSPITAL_TYPES = {
