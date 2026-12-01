@@ -733,6 +733,12 @@ app.delete('/api/admin/transports/:id', requireAuth(['owner']), (req, res) => {
   res.json({ ok: true });
 });
 
+// Driver app download. The platform edge answers the bare .apk path with 404,
+// so the APK is served through this route with an attachment header instead.
+app.get('/download/driver-app', (req, res) => {
+  res.download(path.join(__dirname, 'assets', 'ecomed-driver.apk'), 'ecomed-driver.apk');
+});
+
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
