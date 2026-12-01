@@ -11,11 +11,20 @@ let lastSeenAt = null;
 const $ = id => document.getElementById(id);
 
 function truckIcon() {
+  // Inline SVG so the marker never depends on an emoji font.
+  const svg =
+    '<svg width="32" height="32" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">' +
+    '<circle cx="12" cy="12" r="11" fill="#16a34a" stroke="#ffffff" stroke-width="1.6"/>' +
+    '<path d="M5 8.5h7.5v6H5z" fill="#ffffff"/>' +
+    '<path d="M12.5 10.5h3.2l2.3 2.4v1.6h-5.5z" fill="#ffffff"/>' +
+    '<circle cx="8" cy="16" r="1.4" fill="#14532d"/>' +
+    '<circle cx="16" cy="16" r="1.4" fill="#14532d"/>' +
+    "</svg>";
   return L.divIcon({
     className: "truck-marker",
-    html: "🚚",
-    iconSize: [36, 36],
-    iconAnchor: [18, 30]
+    html: svg,
+    iconSize: [32, 32],
+    iconAnchor: [16, 16]
   });
 }
 
