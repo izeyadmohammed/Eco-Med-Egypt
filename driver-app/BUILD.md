@@ -16,7 +16,7 @@ Build (Linux, no Android Studio needed):
     d8 --min-api 24 --output build/dex $(find build/classes -name '*.class')
     # add classes.dex to app-unaligned.apk (stored), then zipalign -f 4, then apksigner sign
 
-Signed APK goes to `assets/ecomed-driver.apk` (served at /download/driver-app).
+Signed APK goes to the repo-root `assets/ecomed-driver.apk` (served at /download/driver-app).
 
 Notes:
 - v2.1 (versionCode 3): background notifications for new/cancelled orders
@@ -34,4 +34,3 @@ v2.2 (versionCode 4): instant push via Firebase Cloud Messaging (project `eco-me
 - Server: lib/fcm.js signs a service-account JWT and calls FCM HTTP v1; set env FCM_SERVICE_ACCOUNT
   (service-account JSON). The app registers its device token at POST /api/driver/fcm-token; a new
   hospital request triggers a data push to all registered drivers. The 15-minute poll stays as fallback.
-- Before building, move assets/ecomed-driver.apk out of the folder (Gradle would package the old APK inside the new one), then copy the new signed APK back.
