@@ -1,6 +1,6 @@
 // sw.js — يخلّي صفحة المستشفى تفتح بدون إنترنت (الملفات فقط، البيانات في offline.js)
-const CACHE = "ecomed-shell-v1";
-const SHELL = ["hospital.html", "hospital.js", "offline.js", "common.js", "style.css"];
+const CACHE = "ecomed-shell-v2";
+const SHELL = ["hospital.html", "hospital.js", "offline.js", "notify.js", "common.js", "style.css"];
 
 self.addEventListener("install", e => {
   e.waitUntil(

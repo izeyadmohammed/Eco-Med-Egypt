@@ -7,7 +7,7 @@
     "dev": "node server.js",
     "start": "node server.js",
     "build": "node -e \"console.log('Static site build verified')\"",
-    "lint": "node --check server.js && node --check lib/domain.js && node --check lib/email.js && node --check lib/geo.js && node --check lib/supabase.js && node --check lib/store.js && node --check common.js && node --check auth.js && node --check hospital.js && node --check transport.js && node --check script.js && node --check admin.js && node --check tracking.js && node --check offline.js && node --check sw.js"
+    "lint": "node --check server.js && node --check lib/domain.js && node --check lib/email.js && node --check lib/geo.js && node --check lib/supabase.js && node --check lib/store.js && node --check common.js && node --check auth.js && node --check hospital.js && node --check transport.js && node --check script.js && node --check admin.js && node --check tracking.js && node --check offline.js && node --check notify.js && node --check sw.js"
   },
   "dependencies": {
     "express": "^5.3.0"

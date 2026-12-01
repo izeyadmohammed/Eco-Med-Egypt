@@ -1112,3 +1112,13 @@ tbody tr:last-child td { border-bottom: 0; }
 }
 
 #togglePass { display: inline-flex; align-items: center; justify-content: center; }
+
+/* إشعارات */
+.notif-wrap { position: relative; }
+.notif-badge { position: absolute; top: -6px; inset-inline-start: -6px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #d9363e; color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.notif-panel { position: absolute; top: calc(100% + 8px); inset-inline-end: 0; width: min(340px, 92vw); max-height: 60vh; overflow: auto; background: #fff; border: 1px solid #d4e4e1; border-radius: 14px; box-shadow: 0 12px 32px rgba(8,48,56,.2); z-index: 60; padding: 10px; }
+.notif-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 4px 8px; border-bottom: 1px solid #e6efed; }
+.notif-item { display: flex; flex-direction: column; gap: 2px; padding: 10px 6px; border-bottom: 1px solid #f0f5f4; }
+.notif-item span { color: #3d5b60; font-size: 13px; }
+.notif-item small { color: #8aa3a7; font-size: 11px; }
+.notif-empty { padding: 18px; text-align: center; color: #8aa3a7; }

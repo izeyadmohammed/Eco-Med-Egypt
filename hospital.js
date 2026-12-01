@@ -187,6 +187,7 @@ async function load(silent = false) {
       apiFetch("/api/leaderboard")
     ]);
     myRequests = reqRes.requests || [];
+    if (window.EcoNotify) EcoNotify.check(myRequests);
     walletBalance = walletRes.balance || 0;
     transactions = walletRes.transactions || [];
     payments = walletRes.payments || payments;
@@ -573,6 +574,7 @@ statusFilter.addEventListener("change", draw);
   me = await initPageSession("hospital");
   if (!me) return;
   $("welcomeTitle").textContent = "أهلاً، " + (me.name || "");
+  if (window.EcoNotify) EcoNotify.init(me.name || me.id || "");
   await load();
   setInterval(() => load(true), 12000);
 })();
