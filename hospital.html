@@ -18,6 +18,7 @@
     <button id="openPayBtn" class="button button-primary button-sm" type="button">💳 شحن الرصيد</button>
     <button id="openTxBtn" class="button button-secondary button-sm" type="button">📜 المعاملات</button>
     <button id="exportHospitalBtn" class="button button-secondary button-sm" type="button">📥 تصدير تقريري</button>
+    <a id="appDownload" class="button button-primary button-sm" href="/download/hospital-app" download="ecomed-hospital.apk" title="تطبيق المستشفى على أندرويد">⬇️ تطبيق أندرويد</a>
     <button id="logoutBtn" class="button button-secondary button-sm" type="button">خروج</button>
   </div>
 </header>
@@ -283,5 +284,6 @@
 <script src="notify.js?v=1"></script>
 <script src="offline.js?v=1"></script>
 <script src="hospital.js?v=4"></script>
+<script>if(/EcoMedHospitalApp\//.test(navigator.userAgent)){var a=document.getElementById("appDownload");if(a)a.hidden=true;}</script>
 </body>
 </html>

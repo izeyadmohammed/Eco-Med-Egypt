@@ -61,6 +61,7 @@
       </form>
     </div>
 
+    <p class="auth-switch" id="appLinkRow"><a href="/download/hospital-app" download="ecomed-hospital.apk">⬇️ حمّل تطبيق المستشفى (أندرويد)</a></p>
     <p class="auth-switch">حساب جديد؟ <a href="register.html">تسجيل مستشفى أو شركة نقل</a></p>
   </div>
 </main>
@@ -106,5 +107,6 @@
 </div>
 
 <script src="auth.js?v=3"></script>
+<script>if(/EcoMedHospitalApp\//.test(navigator.userAgent)){var r=document.getElementById("appLinkRow");if(r)r.hidden=true;}</script>
 </body>
 </html>

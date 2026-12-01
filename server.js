@@ -148,19 +148,26 @@ function verifySession(token) {
   }
 }
 
+// The hospital Android app (WebView with an EcoMedHospitalApp user agent) keeps a long session.
+const APP_SESSION_DAYS = 90;
+function isHospitalApp(req) {
+  return /EcoMedHospitalApp\//.test(req.get('user-agent') || '');
+}
+
 function setSessionCookie(req, res, user) {
+  const days = isHospitalApp(req) ? APP_SESSION_DAYS : 7;
   const token = signSession({
     id: user.id || user.phone,
     phone: user.phone,
     role: user.role,
-    exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
+    exp: Date.now() + 1000 * 60 * 60 * 24 * days,
   });
   const isHttps = req.secure || req.get('x-forwarded-proto') === 'https';
   const attrs = [
     `${COOKIE_NAME}=${encodeURIComponent(token)}`,
     'Path=/',
     'HttpOnly',
-    'Max-Age=604800',
+    `Max-Age=${60 * 60 * 24 * days}`,
     isHttps ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax',
   ];
   res.setHeader('Set-Cookie', attrs.join('; '));
@@ -266,6 +273,8 @@ app.get('/api/auth/me', async (req, res) => {
     const session = verifySession(cookies[COOKIE_NAME]);
     const user = await store.getUserProfile(session);
     if (!user) return res.json({ user: null });
+    // Sliding session for the app: every open renews the 90 days.
+    if (isHospitalApp(req) && user.role === 'hospital') setSessionCookie(req, res, user);
     res.json({ user });
   } catch {
     res.json({ user: null });
@@ -771,6 +780,11 @@ app.delete('/api/admin/transports/:id', requireAuth(['owner']), (req, res) => {
 // so the APK is served through this route with an attachment header instead.
 app.get('/download/driver-app', (req, res) => {
   res.download(path.join(__dirname, 'assets', 'ecomed-driver.apk'), 'ecomed-driver.apk');
+});
+
+// Hospital Android app download (same reason for the route as the driver app).
+app.get('/download/hospital-app', (req, res) => {
+  res.download(path.join(__dirname, 'assets', 'ecomed-hospital.apk'), 'ecomed-hospital.apk');
 });
 
 app.get('/', (req, res) => {
