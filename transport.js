@@ -58,7 +58,8 @@ function draw() {
     if (r.status === "pending") {
       actionBtn = `<button type="button" class="button button-primary button-sm" data-act="transit" data-id="${esc(r.id)}">🚚 قبول وبدء النقل</button>`;
     } else if (r.status === "transit" && r.transport_company_id === me.id) {
-      actionBtn = `<button type="button" class="button button-primary button-sm" data-act="arrived" data-id="${esc(r.id)}">🏭 تأكيد الوصول للمنشأة</button>`;
+      actionBtn = `<button type="button" class="button button-primary button-sm" data-act="arrived" data-id="${esc(r.id)}">🏭 تأكيد الوصول للمنشأة</button>
+        <a class="button button-secondary button-sm" href="tracking.html?req=${encodeURIComponent(r.id)}">🛰️ الخريطة</a>`;
     } else if (r.status === "arrived" && r.transport_company_id === me.id) {
       actionBtn = `<button type="button" class="button button-secondary button-sm" data-act="closed" data-id="${esc(r.id)}">✅ إتمام التسليم</button>`;
     }

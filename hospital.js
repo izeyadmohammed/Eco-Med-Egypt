@@ -171,6 +171,9 @@ function draw() {
       </td>
       <td data-label="التفاصيل" class="td-actions">
         <button type="button" class="button button-secondary button-sm" data-view="${esc(r.id)}">📄 الفاتورة</button>
+        ${(r.status === "transit" || r.status === "arrived")
+          ? `<a class="button button-primary button-sm" href="tracking.html?req=${encodeURIComponent(r.id)}">🛰️ تتبع لايف</a>`
+          : ""}
       </td>
     </tr>`;
   }).join("");

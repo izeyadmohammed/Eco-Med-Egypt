@@ -37,7 +37,7 @@ app.use((req, res, next) => {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.tile.openstreetmap.org; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
   );
   if (req.secure || req.get('x-forwarded-proto') === 'https') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -71,6 +71,12 @@ const resetLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
   max: 5,
   message: 'طلبات كثيرة جداً. حاول مرة أخرى بعد 10 دقائق.',
+});
+// Driver app posts a GPS point every few seconds during a trip.
+const trackingLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 240,
+  message: 'إشارات تتبع كثيرة جداً. حاول مرة أخرى بعد قليل.',
 });
 
 // Block access to internal backend files, data store, and env files
@@ -596,6 +602,27 @@ app.patch('/api/requests/:id/status', requireAuth(['owner', 'transport']), async
     res.json({ request: result.request });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// --- Live vehicle tracking: the driver app posts GPS points, watchers read them ---
+app.post('/api/tracking/:id', trackingLimiter, requireAuth(['transport']), async (req, res) => {
+  try {
+    const result = await store.addTrackingPoint(req.params.id, req.user, req.body || {});
+    if (!result.ok) return res.status(result.status || 400).json({ error: result.error });
+    res.json({ ok: true, latest: result.latest });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'خطأ أثناء حفظ الموقع' });
+  }
+});
+
+app.get('/api/tracking/:id', requireAuth(['hospital', 'owner', 'transport']), async (req, res) => {
+  try {
+    const result = await store.getTracking(req.params.id, req.user);
+    if (!result.ok) return res.status(result.status || 400).json({ error: result.error });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'خطأ أثناء قراءة الموقع' });
   }
 });
 

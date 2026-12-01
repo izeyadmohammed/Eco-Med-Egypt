@@ -1,0 +1,122 @@
+// tracking.js — خريطة التتبع المباشر لشحنة نقل المخلفات
+const params = new URLSearchParams(location.search);
+const REQ_ID = params.get("req") || "";
+
+let map = null;
+let marker = null;
+let line = null;
+let fittedOnce = false;
+let lastSeenAt = null;
+
+const $ = id => document.getElementById(id);
+
+function truckIcon() {
+  return L.divIcon({
+    className: "truck-marker",
+    html: "🚚",
+    iconSize: [36, 36],
+    iconAnchor: [18, 30]
+  });
+}
+
+function ageLabel(iso) {
+  const t = new Date(iso).getTime();
+  const sec = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if (sec < 60) return `منذ ${sec} ثانية`;
+  const min = Math.round(sec / 60);
+  if (min < 60) return `منذ ${min} دقيقة`;
+  return fmtDate(iso);
+}
+
+function render(t) {
+  $("trackReqCode").textContent = reqCode(t.request_id || REQ_ID);
+  $("tStatus").textContent = STATUS[t.status] || t.status || "—";
+  $("tHospital").textContent = t.hospital_name || "—";
+  $("tCompany").textContent = t.transport_company_name || "بانتظار شركة النقل";
+  $("tStarted").textContent = t.started_at ? fmtDate(t.started_at) : "—";
+
+  const badge = $("trackLiveBadge");
+  const latest = t.latest;
+
+  if (latest) {
+    lastSeenAt = latest.at;
+    $("tSpeed").textContent = latest.speed != null ? `${Math.round(latest.speed)} كم/س` : "—";
+    $("tAccuracy").textContent = latest.accuracy != null ? `±${Math.round(latest.accuracy)} م` : "—";
+    $("tUpdated").textContent = ageLabel(latest.at);
+
+    const pos = [latest.lat, latest.lon];
+    if (!marker) {
+      marker = L.marker(pos, { icon: truckIcon() }).addTo(map);
+      map.setView(pos, 14);
+    } else {
+      marker.setLatLng(pos);
+    }
+    const pts = (t.trail || []).map(p => [p.lat, p.lon]);
+    if (pts.length) {
+      if (line) line.setLatLngs(pts);
+      else line = L.polyline(pts, { color: "#22c55e", weight: 4, opacity: 0.8 }).addTo(map);
+      if (!fittedOnce && pts.length > 1) {
+        map.fitBounds(line.getBounds(), { padding: [40, 40] });
+        fittedOnce = true;
+      }
+    }
+  } else {
+    $("tSpeed").textContent = "—";
+    $("tAccuracy").textContent = "—";
+    $("tUpdated").textContent = "لم تصل إشارة بعد";
+  }
+
+  const fresh = latest && (Date.now() - new Date(latest.at).getTime() < 45000);
+  if (t.active && fresh) {
+    badge.className = "status status-transit";
+    badge.innerHTML = '<span class="live-dot"></span>تتبع مباشر الآن';
+    $("trackNote").textContent = "الموقع يتحدث تلقائياً كل 5 ثوانٍ من تطبيق السائق.";
+  } else if (t.status === "arrived") {
+    badge.className = "status status-arrived";
+    badge.innerHTML = '<span class="live-dot off"></span>وصلت الشحنة للمنشأة';
+    $("trackNote").textContent = latest ? "آخر موقع معروف للسيارة قبل الوصول." : "لم يصل أي موقع مسجل لهذه الرحلة.";
+  } else if (t.status === "closed") {
+    badge.className = "status status-closed";
+    badge.innerHTML = '<span class="live-dot off"></span>اكتمل التسليم';
+    $("trackNote").textContent = latest ? "آخر موقع معروف للسيارة في هذه الرحلة." : "لم يصل أي موقع مسجل لهذه الرحلة.";
+  } else if (t.status === "pending") {
+    badge.className = "status status-pending";
+    badge.innerHTML = '<span class="live-dot off"></span>في انتظار بدء النقل';
+    $("trackNote").textContent = "يبدأ التتبع فور قبول شركة النقل للشحنة وبدء الرحلة من تطبيق السائق.";
+  } else {
+    badge.className = "status status-pending";
+    badge.innerHTML = '<span class="live-dot off"></span>بانتظار الإشارة';
+    $("trackNote").textContent = "الشحنة قيد النقل لكن لم تصل إشارة موقع بعد. تأكد أن السائق ضغط «ابدأ التتبع» في التطبيق.";
+  }
+}
+
+async function refresh() {
+  try {
+    const t = await apiFetch("/api/tracking/" + encodeURIComponent(REQ_ID));
+    render(t);
+  } catch (err) {
+    $("trackNote").textContent = err.message || "تعذر تحميل بيانات التتبع.";
+    if (err.status === 401 || err.status === 403) throw err;
+  }
+}
+
+(async () => {
+  if (!REQ_ID) {
+    location.replace("index.html");
+    return;
+  }
+  const u = await initPageSession(null);
+  if (!u) return;
+  document.querySelector(".brand").href = homeForRole(u.role);
+  $("backBtn").onclick = () => { location.href = homeForRole(u.role); };
+
+  map = L.map("map").setView([30.0444, 31.2357], 9);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  }).addTo(map);
+
+  await refresh();
+  setInterval(() => { refresh().catch(() => {}); }, 5000);
+  setInterval(() => { if (lastSeenAt) $("tUpdated").textContent = ageLabel(lastSeenAt); }, 1000);
+})();
