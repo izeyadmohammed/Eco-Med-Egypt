@@ -108,7 +108,7 @@ public final class Api {
   public static Result setStatus(String cookie, String reqId, String status) {
     JSONObject o = new JSONObject();
     try { o.put("status", status); } catch (Exception ignored) {}
-    return req("PATCH", DEFAULT_SERVER + "/api/requests/" + reqId, cookie, o);
+    return req("PATCH", DEFAULT_SERVER + "/api/requests/" + reqId + "/status", cookie, o);
   }
 
   public static Result requests(String cookie) {
