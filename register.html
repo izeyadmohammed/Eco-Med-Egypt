@@ -112,6 +112,31 @@
     <p class="auth-switch">لديك حساب بالفعل؟ <a href="index.html">تسجيل الدخول</a></p>
   </div>
 </main>
-<script src="auth.js?v=3"></script>
+
+<!-- نافذة تأكيد البريد الإلكتروني -->
+<div id="verifyModal" class="modal-backdrop" hidden>
+  <div class="modal-card" style="max-width:440px;">
+    <div class="modal-header">
+      <h3>تأكيد البريد الإلكتروني</h3>
+      <button type="button" class="modal-close" id="closeVerifyModal" aria-label="إغلاق">✕</button>
+    </div>
+    <form id="verifyForm">
+      <p class="auth-sub" style="margin-bottom:10px;">أرسلنا كود من 6 أرقام إلى <strong id="verifyTargetEmail" dir="ltr"></strong>. اكتبه لإكمال إنشاء الحساب.</p>
+      <div id="verifyPreviewBox" class="preview-otp-box" hidden>
+        <span>وضع المعاينة المحلي (بدون خادم بريد): الكود التجريبي</span>
+        <strong id="verifyPreviewCode" dir="ltr"></strong>
+      </div>
+      <label for="verifyCode">كود التحقق (6 أرقام)</label>
+      <input id="verifyCode" type="text" inputmode="numeric" pattern="^[0-9]{6}$" maxlength="6" placeholder="000000" dir="ltr" autocomplete="one-time-code" required>
+      <button class="button button-primary" type="submit">إنشاء حساب</button>
+      <div class="modal-actions" style="margin-top:10px;">
+        <button type="button" id="verifyResendBtn" class="button button-secondary button-sm">إعادة إرسال الكود</button>
+        <button type="button" id="verifyBackBtn" class="button button-secondary button-sm">تعديل البيانات</button>
+      </div>
+      <p id="verifyMsg" class="form-message" role="alert"></p>
+    </form>
+  </div>
+</div>
+<script src="auth.js?v=4"></script>
 </body>
 </html>

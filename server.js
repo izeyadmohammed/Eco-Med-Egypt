@@ -16,7 +16,8 @@ import {
 } from './lib/domain.js';
 import { store } from './lib/store.js';
 import * as sb from './lib/supabase.js';
-import { hasEmailProvider, sendPasswordResetEmail } from './lib/email.js';
+import { hasEmailProvider, sendPasswordResetEmail, sendSignupCodeEmail } from './lib/email.js';
+import { generateOtpCode, hashOtp, verifyOtpHash } from './lib/domain.js';
 import * as fcm from './lib/fcm.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -247,25 +248,105 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
   }
 });
 
-app.post('/api/auth/register-hospital', async (req, res) => {
-  try {
-    const result = await store.registerHospital(req.body || {});
-    if (!result.ok) return res.status(400).json({ error: result.error });
-    res.status(201).json({ id: result.id, message: 'تم إنشاء حساب المستشفى بنجاح! في انتظار موافقة الإدارة.' });
-  } catch (err) {
-    res.status(500).json({ error: 'خطأ أثناء التسجيل: ' + err.message });
-  }
+// --- Signup with email verification code ---
+// Step 1: the form is validated and a 6-digit code is emailed. Step 2: the same
+// request is sent again with the code and only then is the account created.
+const pendingSignups = new Map();
+const SIGNUP_TTL_MS = 10 * 60 * 1000;
+const SIGNUP_MAX_ATTEMPTS = 5;
+const signupLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 20,
+  message: 'محاولات كثيرة جداً. حاول مرة أخرى بعد 10 دقائق.',
 });
 
-app.post('/api/auth/register-transport', async (req, res) => {
-  try {
-    const result = await store.registerTransport(req.body || {});
-    if (!result.ok) return res.status(400).json({ error: result.error });
-    res.status(201).json({ id: result.id, message: 'تم تسجيل شركة النقل بنجاح! في انتظار موافقة الإدارة.' });
-  } catch (err) {
-    res.status(500).json({ error: 'خطأ أثناء التسجيل: ' + err.message });
-  }
-});
+function sweepPendingSignups() {
+  const now = Date.now();
+  for (const [k, v] of pendingSignups) if (v.expiresAt < now) pendingSignups.delete(k);
+}
+
+function signupHandler(kind) {
+  const isHospital = kind === 'hospital';
+  const run = (body, opts) => (isHospital ? store.registerHospital(body, opts) : store.registerTransport(body, opts));
+  const doneMsg = isHospital
+    ? 'تم إنشاء حساب المستشفى بنجاح! في انتظار موافقة الإدارة.'
+    : 'تم تسجيل شركة النقل بنجاح! في انتظار موافقة الإدارة.';
+  return async (req, res) => {
+    try {
+      sweepPendingSignups();
+      const body = req.body || {};
+      const code = String(body.code || '').trim();
+
+      if (code) {
+        const email = String(body.email || '').trim().toLowerCase();
+        const key = kind + ':' + email;
+        const pending = pendingSignups.get(key);
+        if (!pending || pending.expiresAt < Date.now()) {
+          pendingSignups.delete(key);
+          return res.status(400).json({ error: 'انتهت صلاحية الكود. اضغط إعادة إرسال الكود للحصول على كود جديد.' });
+        }
+        if (pending.attempts >= SIGNUP_MAX_ATTEMPTS) {
+          pendingSignups.delete(key);
+          return res.status(400).json({ error: 'تجاوزت عدد المحاولات. اطلب كوداً جديداً.' });
+        }
+        if (!verifyOtpHash(key, code, pending.codeHash, SESSION_SECRET)) {
+          pending.attempts += 1;
+          return res.status(400).json({ error: 'كود التحقق غير صحيح.' });
+        }
+        pendingSignups.delete(key);
+        const result = await run(pending.payload);
+        if (!result.ok) return res.status(400).json({ error: result.error });
+        return res.status(201).json({ id: result.id, message: doneMsg });
+      }
+
+      // Step 1: validate and send the code
+      if (!hasEmailProvider() && !sb.isMockMode()) {
+        return res.status(503).json({ error: 'خدمة إرسال البريد غير مفعّلة حالياً. تواصل مع إدارة المنصة.' });
+      }
+      const check = await run(body, { dryRun: true });
+      if (!check.ok) return res.status(400).json({ error: check.error });
+      const email = check.email;
+      const key = kind + ':' + email;
+      const now = Date.now();
+      const existing = pendingSignups.get(key);
+      if (existing && now - existing.lastSentAt < 60 * 1000) {
+        const waitSec = Math.ceil((60 * 1000 - (now - existing.lastSentAt)) / 1000);
+        return res.status(429).json({ error: `يرجى الانتظار ${waitSec} ثانية قبل طلب كود جديد.` });
+      }
+      const newCode = generateOtpCode();
+      const name = isHospital ? body.hospital_name : body.company_name;
+      pendingSignups.set(key, {
+        payload: body,
+        codeHash: hashOtp(key, newCode, SESSION_SECRET),
+        expiresAt: now + SIGNUP_TTL_MS,
+        attempts: 0,
+        lastSentAt: now,
+      });
+      let previewCode = null;
+      if (hasEmailProvider()) {
+        try {
+          await sendSignupCodeEmail({ to: email, name, code: newCode });
+        } catch (err) {
+          pendingSignups.delete(key);
+          throw err;
+        }
+      } else {
+        previewCode = newCode;
+      }
+      res.json({
+        needsCode: true,
+        email,
+        message: 'تم إرسال كود التحقق إلى بريدك الإلكتروني (صالح لمدة 10 دقائق).',
+        ...(previewCode ? { previewCode } : {}),
+      });
+    } catch (err) {
+      res.status(500).json({ error: 'خطأ أثناء التسجيل: ' + err.message });
+    }
+  };
+}
+
+app.post('/api/auth/register-hospital', signupLimiter, signupHandler('hospital'));
+app.post('/api/auth/register-transport', signupLimiter, signupHandler('transport'));
 
 app.get('/api/auth/me', async (req, res) => {
   try {

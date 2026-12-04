@@ -273,6 +273,68 @@ if (loginForm) {
   }
 }
 
+// نافذة كود التحقق عند إنشاء حساب (مستشفى / شركة نقل)
+function startSignupVerification({ endpoint, payload, first, formMsg, onDone }) {
+  const modal = document.getElementById("verifyModal");
+  const form = document.getElementById("verifyForm");
+  const vMsg = document.getElementById("verifyMsg");
+  const resendBtn = document.getElementById("verifyResendBtn");
+  const backBtn = document.getElementById("verifyBackBtn");
+  const closeBtn = document.getElementById("closeVerifyModal");
+  const preview = (res) => {
+    const box = document.getElementById("verifyPreviewBox");
+    const val = document.getElementById("verifyPreviewCode");
+    val.textContent = res.previewCode || "";
+    box.hidden = !res.previewCode;
+  };
+  document.getElementById("verifyTargetEmail").textContent = first.email;
+  preview(first);
+  form.reset();
+  showMsg(vMsg, first.message);
+  modal.hidden = false;
+  document.getElementById("verifyCode").focus();
+
+  const close = () => { modal.hidden = true; };
+  closeBtn.onclick = close;
+  backBtn.onclick = close;
+  modal.onclick = e => { if (e.target === modal) close(); };
+
+  resendBtn.onclick = async () => {
+    resendBtn.disabled = true;
+    showMsg(vMsg, "جاري إعادة إرسال الكود...");
+    try {
+      const res = await apiFetch(endpoint, { method: "POST", body: JSON.stringify(payload) });
+      preview(res);
+      showMsg(vMsg, res.message);
+      toast("تم إرسال كود جديد", "info");
+    } catch (err) {
+      showMsg(vMsg, err.message, true);
+    } finally {
+      resendBtn.disabled = false;
+    }
+  };
+
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const btn = form.querySelector("button[type=submit]");
+    btn.disabled = true;
+    showMsg(vMsg, "جاري التحقق وإنشاء الحساب...");
+    try {
+      const res = await apiFetch(endpoint, {
+        method: "POST",
+        body: JSON.stringify({ email: first.email, code: document.getElementById("verifyCode").value.trim() })
+      });
+      close();
+      showMsg(formMsg, res.message);
+      onDone(res);
+    } catch (err) {
+      showMsg(vMsg, err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+}
+
 // تسجيل مستشفى (حكومي / خاص)
 if (registerForm) {
   registerForm.addEventListener("submit", async e => {
@@ -293,12 +355,10 @@ if (registerForm) {
     }
 
     btn.disabled = true;
-    showMsg(msg, "جاري قراءة الملف وإرسال الطلب...");
+    showMsg(msg, "جاري إرسال كود التحقق إلى بريدك...");
     try {
       const base64Image = await readFileBase64(file);
-      const res = await apiFetch("/api/auth/register-hospital", {
-        method: "POST",
-        body: JSON.stringify({
+      const hospitalPayload = {
           hospital_name: registerForm.hospitalName.value.trim(),
           hospital_type: hospitalType,
           phone: registerForm.phone.value.trim(),
@@ -307,11 +367,18 @@ if (registerForm) {
           address: registerForm.address.value.trim(),
           location: registerForm.location.value.trim(),
           tax_registry: base64Image
-        })
+      };
+      const res = await apiFetch("/api/auth/register-hospital", { method: "POST", body: JSON.stringify(hospitalPayload) });
+      startSignupVerification({
+        endpoint: "/api/auth/register-hospital",
+        payload: hospitalPayload,
+        first: res,
+        formMsg: msg,
+        onDone: () => {
+          toast("تم إنشاء حساب المستشفى بنجاح", "success");
+          registerForm.reset();
+        }
       });
-      showMsg(msg, res.message);
-      toast("تم إرسال طلب تسجيل المستشفى بنجاح", "success");
-      registerForm.reset();
     } catch (err) {
       showMsg(msg, err.message, true);
     } finally {
@@ -340,11 +407,9 @@ if (transportRegisterForm) {
     }
 
     btn.disabled = true;
-    showMsg(trMsg, "جاري تسجيل شركة النقل...");
+    showMsg(trMsg, "جاري إرسال كود التحقق إلى بريدك...");
     try {
-      const res = await apiFetch("/api/auth/register-transport", {
-        method: "POST",
-        body: JSON.stringify({
+      const transportPayload = {
           company_name: document.getElementById("trCompanyName").value.trim(),
           phone: document.getElementById("trPhone").value.trim(),
           email: document.getElementById("trEmail").value.trim(),
@@ -353,11 +418,18 @@ if (transportRegisterForm) {
           fleet_types: fleet,
           license_doc: licenseDoc,
           password: document.getElementById("trPassword").value
-        })
+      };
+      const res = await apiFetch("/api/auth/register-transport", { method: "POST", body: JSON.stringify(transportPayload) });
+      startSignupVerification({
+        endpoint: "/api/auth/register-transport",
+        payload: transportPayload,
+        first: res,
+        formMsg: trMsg,
+        onDone: () => {
+          toast("تم تسجيل شركة النقل بنجاح", "success");
+          transportRegisterForm.reset();
+        }
       });
-      showMsg(trMsg, res.message);
-      toast("تم إرسال طلب تسجيل شركة النقل", "success");
-      transportRegisterForm.reset();
     } catch (err) {
       showMsg(trMsg, err.message, true);
     } finally {
