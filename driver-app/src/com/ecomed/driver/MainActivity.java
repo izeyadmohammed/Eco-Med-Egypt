@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
   static final String K_MSG = "track_msg";
   static final String K_LAST = "track_last";
   static final String K_DIST = "track_dist";
+  static final String K_NOSTART = "track_nostart";
   static final String ACTION_NEW_ORDER = "com.ecomed.driver.NEW_ORDER";
 
   static final HashMap<String, String> WASTE = new HashMap<String, String>();
@@ -488,7 +489,7 @@ public class MainActivity extends Activity {
       r1.addView(Ui.dot(this, Ui.GRAY_DOT, 10), Ui.lpm(this, -2, -2, 0, 0, 8, 0));
       r1.addView(Ui.tv(this, "التتبع متوقف", 15.5f, Ui.INK, true));
       statusCard.addView(r1);
-      statusCard.addView(Ui.tv(this, "اختر شحنة قيد النقل من القائمة واضغط «بدء التتبع المباشر»",
+      statusCard.addView(Ui.tv(this, "التتبع يبدأ تلقائياً فور قبول أي طلب",
           12.5f, Ui.MUTED, false), Ui.lpm(this, -1, -2, 0, 6, 0, 0));
     }
   }
@@ -503,6 +504,52 @@ public class MainActivity extends Activity {
     LinearLayout wrap = Ui.col(this);
     wrap.addView(r, Ui.lpm(this, -1, -2, 0, 8, 0, 0));
     return wrap;
+  }
+
+  // Auto-start tracking on the first transit shipment when idle (covers orders
+  // accepted from the website too). A shipment the driver stopped by hand is
+  // skipped until it leaves the transit list.
+  private void maybeAutoStart(String transitId) {
+    if (transitId == null || transitId.isEmpty()) return;
+    if (!"idle".equals(prefs.getString(K_STATE, "idle"))) return;
+    // A leftover tracked id with state idle is stale (service already stopped).
+    if (!prefs.getString(K_REQ, "").isEmpty()) prefs.edit().remove(K_REQ).apply();
+    if (transitId.equals(prefs.getString(K_NOSTART, ""))) return;
+    startTracking(transitId);
+  }
+
+  private void changeStatus(final String id, final String status, final Button btn,
+      final String busyText, final String doneText) {
+    final String cookie = prefs.getString(K_COOKIE, null);
+    if (cookie == null) return;
+    btn.setEnabled(false);
+    btn.setText(busyText);
+    new Thread(new Runnable() {
+      @Override public void run() {
+        final Api.Result r = Api.setStatus(cookie, id, status);
+        runOnUiThread(new Runnable() {
+          @Override public void run() {
+            if (r.code == 200) {
+              if ("arrived".equals(status)) markArrived(id);
+              toast(doneText);
+              loadShipments(true);
+              return;
+            }
+            btn.setEnabled(true);
+            btn.setText(busyText.contains("الوصول") ? "تأكيد الوصول للمنشأة" : "إتمام التسليم");
+            toast(r.code == -1 ? Api.errorFrom(r) : "تعذر تغيير الحالة: " + Api.errorFrom(r));
+            if (r.code == 400) loadShipments(true);
+          }
+        });
+      }
+    }).start();
+  }
+
+  private void markArrived(String reqId) {
+    if (!reqId.equals(prefs.getString(K_REQ, ""))) return;
+    Intent svc = new Intent(this, TrackingService.class);
+    svc.setAction(TrackingService.ACTION_ARRIVED);
+    try { startService(svc); } catch (Exception ignored) {}
   }
 
   // ---------------- Shipments list ----------------
@@ -557,6 +604,9 @@ public class MainActivity extends Activity {
     final String state = prefs.getString(K_STATE, "idle");
     int count = 0;
     int avail = 0;
+    String firstTransitId = null;
+    boolean noStartStillTransit = false;
+    final String noStartId = prefs.getString(K_NOSTART, "");
     if (arr != null) {
       for (int i = 0; i < arr.length(); i++) {
         JSONObject o = arr.optJSONObject(i);
@@ -569,17 +619,25 @@ public class MainActivity extends Activity {
           }
           continue;
         }
-        if (!"transit".equals(st)) continue;
+        if (!"transit".equals(st) && !"arrived".equals(st)) continue;
         count++;
+        if ("transit".equals(st)) {
+          if (firstTransitId == null) firstTransitId = o.optString("id", "");
+          if (o.optString("id", "").equals(noStartId)) noStartStillTransit = true;
+        }
         listBox.addView(shipmentCard(o, trackingId, state),
             Ui.lpm(this, -1, -2, 0, 0, 0, 12));
       }
+    }
+    if (!noStartId.isEmpty() && !noStartStillTransit) {
+      prefs.edit().remove(K_NOSTART).apply();
     }
     if (availSec != null) {
       availSec.setVisibility(avail > 0 ? View.VISIBLE : View.GONE);
       availTitle.setText("طلبات جديدة متاحة (" + avail + ")");
     }
-    sectionTitle.setText("الشحنات قيد النقل (" + count + ")");
+    sectionTitle.setText("شحناتي الحالية (" + count + ")");
+    maybeAutoStart(firstTransitId);
     if (count == 0) {
       LinearLayout empty = Ui.col(this);
       empty.setGravity(Gravity.CENTER);
@@ -589,10 +647,10 @@ public class MainActivity extends Activity {
       TextView ic = Ui.tv(this, "🚛", 34, Ui.MUTED, false);
       ic.setGravity(Gravity.CENTER);
       empty.addView(ic);
-      TextView t1 = Ui.tv(this, "لا توجد شحنات قيد النقل حالياً", 14.5f, Ui.INK, true);
+      TextView t1 = Ui.tv(this, "لا توجد شحنات حالية حالياً", 14.5f, Ui.INK, true);
       t1.setGravity(Gravity.CENTER);
       empty.addView(t1, Ui.lpm(this, -1, -2, 0, 8, 0, 0));
-      TextView t2 = Ui.tv(this, "اقبل طلباً جديداً من قائمة «طلبات جديدة متاحة» أعلاه أو من الموقع، ثم ابدأ التتبع من هنا",
+      TextView t2 = Ui.tv(this, "اقبل طلباً جديداً من قائمة «طلبات جديدة متاحة» أعلاه أو من الموقع، وسيبدأ التتبع تلقائياً",
           12.5f, Ui.MUTED, false);
       t2.setGravity(Gravity.CENTER);
       empty.addView(t2, Ui.lpm(this, -1, -2, 0, 4, 0, 0));
@@ -654,8 +712,10 @@ public class MainActivity extends Activity {
         runOnUiThread(new Runnable() {
           @Override public void run() {
             if (r.code == 200) {
-              toast("تم قبول الطلب — ابدأ التتبع المباشر من القائمة");
+              prefs.edit().remove(K_NOSTART).apply();
+              toast("تم قبول الطلب — بدأ التتبع تلقائياً");
               loadShipments(true);
+              startTracking(id);
               return;
             }
             btn.setEnabled(true);
@@ -670,7 +730,9 @@ public class MainActivity extends Activity {
 
   private View shipmentCard(final JSONObject req, String trackingId, String state) {
     final String id = req.optString("id", "");
-    final boolean isTracking = !trackingId.isEmpty() && trackingId.equals(id)
+    final String st = req.optString("status", "");
+    final boolean arrived = "arrived".equals(st);
+    final boolean isTracking = !arrived && !trackingId.isEmpty() && trackingId.equals(id)
         && ("active".equals(state) || "preparing".equals(state));
 
     LinearLayout card = Ui.col(this);
@@ -687,8 +749,10 @@ public class MainActivity extends Activity {
     LinearLayout.LayoutParams lpName = Ui.lp(0, -2);
     lpName.weight = 1;
     top.addView(name, lpName);
-    top.addView(Ui.chip(this, isTracking ? "جارٍ التتبع" : "قيد النقل",
-        isTracking ? 0xFFFFFFFF : Ui.OK, isTracking ? Ui.OK : Ui.OK_TINT));
+    top.addView(Ui.chip(this,
+        arrived ? "وصلت" : (isTracking ? "جارٍ التتبع" : "قيد النقل"),
+        arrived || isTracking ? 0xFFFFFFFF : Ui.OK,
+        arrived ? Ui.ACCENT : (isTracking ? Ui.OK : Ui.OK_TINT)));
     card.addView(top);
 
     String waste = req.optString("waste_type", "");
@@ -704,23 +768,46 @@ public class MainActivity extends Activity {
     LinearLayout.LayoutParams lpSp = Ui.lp(0, 1);
     lpSp.weight = 1;
     bottom.addView(spacer, lpSp);
-    Button act;
-    if (isTracking) {
-      act = Ui.btnDanger(this, "إيقاف التتبع");
-      act.setOnClickListener(new View.OnClickListener() {
-        @Override public void onClick(View v) { stopTrackingService(true); }
-      });
-    } else {
-      act = Ui.btn(this, "بدء التتبع المباشر", true);
-      act.setTextSize(13.5f);
-      act.setOnClickListener(new View.OnClickListener() {
-        @Override public void onClick(View v) { startTracking(id); }
-      });
+    if (!arrived) {
+      Button act;
+      if (isTracking) {
+        act = Ui.btnDanger(this, "إيقاف التتبع");
+        act.setOnClickListener(new View.OnClickListener() {
+          @Override public void onClick(View v) { stopTrackingService(true); }
+        });
+      } else {
+        act = Ui.btn(this, "بدء التتبع المباشر", true);
+        act.setTextSize(13.5f);
+        act.setOnClickListener(new View.OnClickListener() {
+          @Override public void onClick(View v) {
+            prefs.edit().remove(K_NOSTART).apply();
+            startTracking(id);
+          }
+        });
+      }
+      int bpv = Ui.dp(this, 9), bph = Ui.dp(this, 14);
+      act.setPadding(bph, bpv, bph, bpv);
+      bottom.addView(act);
     }
-    int bpv = Ui.dp(this, 9), bph = Ui.dp(this, 14);
-    act.setPadding(bph, bpv, bph, bpv);
-    bottom.addView(act);
     card.addView(bottom, Ui.lpm(this, -1, -2, 0, 12, 0, 0));
+
+    if (arrived) {
+      final Button close = Ui.btn(this, "✅ إتمام التسليم", true);
+      close.setOnClickListener(new View.OnClickListener() {
+        @Override public void onClick(View v) {
+          changeStatus(id, "closed", close, "جاري إتمام التسليم…", "تم إتمام التسليم");
+        }
+      });
+      card.addView(close, Ui.lpm(this, -1, Ui.dp(this, 44), 0, 4, 0, 0));
+    } else {
+      final Button arr = Ui.btnGhost(this, "🏭 تأكيد الوصول للمنشأة");
+      arr.setOnClickListener(new View.OnClickListener() {
+        @Override public void onClick(View v) {
+          changeStatus(id, "arrived", arr, "جاري تسجيل الوصول…", "تم تسجيل الوصول — توقف التتبع");
+        }
+      });
+      card.addView(arr, Ui.lpm(this, -1, Ui.dp(this, 44), 0, 4, 0, 0));
+    }
     return card;
   }
 
@@ -732,6 +819,7 @@ public class MainActivity extends Activity {
   // ---------------- Tracking control ----------------
 
   private void startTracking(String reqId) {
+    if (reqId.equals(pendingTrackReqId)) return;
     if (Build.VERSION.SDK_INT >= 23
         && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
             != PackageManager.PERMISSION_GRANTED) {
@@ -787,10 +875,13 @@ public class MainActivity extends Activity {
   }
 
   private void stopTrackingService(boolean toastIt) {
+    String cur = prefs.getString(K_REQ, "");
     Intent svc = new Intent(this, TrackingService.class);
     svc.setAction(TrackingService.ACTION_STOP);
     try { startService(svc); } catch (Exception ignored) {}
-    prefs.edit().putString(K_STATE, "idle").remove(K_REQ).remove(K_MSG).apply();
+    SharedPreferences.Editor ed = prefs.edit().putString(K_STATE, "idle").remove(K_REQ).remove(K_MSG);
+    if (toastIt && !cur.isEmpty()) ed.putString(K_NOSTART, cur);
+    ed.apply();
     lastRenderedState = "";
     updateStatus();
     if (listBox != null) loadShipments(true);

@@ -26,6 +26,7 @@ import org.json.JSONObject;
 public class TrackingService extends Service {
   static final String CHANNEL = "tracking";
   static final String ACTION_STOP = "com.ecomed.driver.STOP";
+  static final String ACTION_ARRIVED = "com.ecomed.driver.ARRIVED";
   private static final int NOTIF_ID = 1;
 
   private final Handler handler = new Handler(Looper.getMainLooper());
@@ -47,7 +48,15 @@ public class TrackingService extends Service {
 
   @Override public int onStartCommand(Intent intent, int flags, int startId) {
     if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+      String rid = prefs.getString(MainActivity.K_REQ, "");
+      if (rid != null && !rid.isEmpty()) {
+        prefs.edit().putString(MainActivity.K_NOSTART, rid).remove(MainActivity.K_REQ).apply();
+      }
       shutdown("idle", null);
+      return START_NOT_STICKY;
+    }
+    if (intent != null && ACTION_ARRIVED.equals(intent.getAction())) {
+      shutdown("arrived", "تم تسجيل الوصول عند المستشفى وإيقاف التتبع");
       return START_NOT_STICKY;
     }
     final String reqId = prefs.getString(MainActivity.K_REQ, null);
