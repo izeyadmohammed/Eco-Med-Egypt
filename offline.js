@@ -116,6 +116,15 @@
     if (sent && window.toast) toast(`تم إرسال ${sent} طلب كانت في الانتظار`, "success", 5000);
   }
 
+  // علامة يقرأها sw.js: مستشفى مسجّل دخول، فيفتح التطبيق على صفحتها بدون نت
+  function markSession(on) {
+    try {
+      if (!window.caches) return Promise.resolve();
+      if (on) return caches.open("ecomed-session").then(c => c.put("/__hospital-session", new Response("1"))).catch(() => {});
+      return caches.delete("ecomed-session").catch(() => {});
+    } catch { return Promise.resolve(); }
+  }
+
   window.apiFetch = async function (url, options = {}) {
     const method = (options.method || "GET").toUpperCase();
     const path = String(url).split("?")[0];
@@ -124,12 +133,18 @@
       try {
         const data = await realFetch(url, options);
         jset(CACHE_PREFIX + path, data);
-        if (path === "/api/auth/me" && data && data.user) LS.setItem(CACHE_PREFIX + "uid", String(data.user.id));
+        if (path === "/api/auth/me" && data && data.user) {
+          LS.setItem(CACHE_PREFIX + "uid", String(data.user.id));
+          markSession(data.user.role === "hospital");
+        }
         if (path === "/api/requests" || path === "/api/wallet") flush();
         banner();
         return withQueued(path, data);
       } catch (err) {
-        if (!isNetErr(err)) throw err;
+        if (!isNetErr(err)) {
+          if (path === "/api/auth/me" && (err.status === 401 || err.status === 403)) await markSession(false); // الجلسة انتهت
+          throw err;
+        }
         const cached = jget(CACHE_PREFIX + path, null);
         if (!cached) throw err;
         banner();
@@ -174,6 +189,7 @@
     }
 
     if (method === "POST" && path === "/api/auth/logout") {
+      await markSession(false);
       Object.keys(LS).filter(k => k.startsWith(CACHE_PREFIX)).forEach(k => LS.removeItem(k));
     }
     return realFetch(url, options);
