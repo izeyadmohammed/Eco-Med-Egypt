@@ -60,7 +60,8 @@
       <label for="address">العنوان التفصيلي</label>
       <input id="address" type="text" placeholder="المحافظة - الحي - الشارع" required>
 
-      <label for="location">رابط الموقع على خرائط جوجل (GPS)</label>
+      <label for="location">رابط الموقع على خرائط جوجل (GPS) <span class="req-star">*</span></label>
+      <p class="field-hint">مطلوب — انسخ رابط المكان من خرائط جوجل أو اضغط "موقعي" لتحديد موقعك الحالي.</p>
       <div class="input-with-btn">
         <input id="location" type="url" pattern="https?://.+" placeholder="https://maps.google.com/..." required>
         <button type="button" id="detectGpsBtn" class="button button-secondary" title="تحديد موقعي الحالي تلقائياً">موقعي</button>

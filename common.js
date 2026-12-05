@@ -10,6 +10,10 @@ window.esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({
 }[c]));
 
 window.safeUrl = u => (/^https?:\/\//i.test(u || "") ? u : "#");
+// لينك الخريطة: لو المستشفى مسجّلة رابط صحيح نستخدمه، وإلا ندور على عنوانها في خرائط جوجل.
+window.mapLink = (location, address) => (/^https?:\/\//i.test(location || "")
+  ? location
+  : "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(address || ""));
 
 window.WASTE = {
   glass: "زجاج طبي",

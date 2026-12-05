@@ -1122,3 +1122,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .notif-item span { color: #3d5b60; font-size: 13px; }
 .notif-item small { color: #8aa3a7; font-size: 11px; }
 .notif-empty { padding: 18px; text-align: center; color: #8aa3a7; }
+
+/* تلميح الحقول المطلوبة */
+.req-star { color: #ef4444; font-weight: 700; }
+.field-hint { margin: -6px 0 10px; font-size: 12.5px; line-height: 1.7; color: var(--muted, #8eb2b8); }

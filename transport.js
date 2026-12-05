@@ -72,7 +72,7 @@ function draw() {
         <div class="cell-val">
           <strong>${esc(r.hospital_name)}</strong>
           ${h ? `<div class="cell-sub">
-            <a href="${esc(safeUrl(h.location))}" target="_blank" rel="noopener">📍 الخريطة</a> •
+            <a href="${esc(mapLink(h.location, h.address))}" target="_blank" rel="noopener">📍 الخريطة</a> •
             <a href="tel:${esc(h.phone)}" dir="ltr" class="ltr-inline">📞 ${esc(h.phone)}</a>
           </div>` : ""}
         </div>

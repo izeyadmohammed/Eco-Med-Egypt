@@ -287,7 +287,7 @@ function startSignupVerification({ endpoint, payload, first, formMsg, onDone }) 
     val.textContent = res.previewCode || "";
     box.hidden = !res.previewCode;
   };
-  document.getElementById("verifyTargetEmail").textContent = first.email;
+  document.getElementById("verifyTargetEmail").textContent = first.email || payload.email || "";
   preview(first);
   form.reset();
   showMsg(vMsg, first.message);

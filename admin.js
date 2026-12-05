@@ -94,7 +94,7 @@ function drawHospitals() {
           <span>📞 <a href="tel:${esc(u.phone)}" dir="ltr" class="ltr-inline">${esc(u.phone)}</a></span>
           ${u.email ? `<span>📧 <span dir="ltr" class="ltr-inline">${esc(u.email)}</span></span>` : ""}
           <span class="hosp-address">📍 ${esc(u.address)}</span>
-          <a href="${esc(safeUrl(u.location))}" target="_blank" rel="noopener noreferrer">🗺️ الخريطة ↗</a>
+          <a href="${esc(mapLink(u.location, u.address))}" target="_blank" rel="noopener noreferrer">🗺️ الخريطة ↗</a>
         </div>
         <div class="hospital-meta">
           <span>💳 الرصيد: <strong>${fmtMoney(u.wallet_balance || 0)}</strong></span>

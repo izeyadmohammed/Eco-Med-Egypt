@@ -138,7 +138,7 @@ function draw() {
         <div class="cell-val">
           <strong>${esc(r.hospital_name)} <small class="badge-soft">${esc(hTypeLabel)}</small></strong>
           ${h ? `<div class="cell-sub">
-            <a href="${esc(safeUrl(h.location))}" target="_blank" rel="noopener">📍 الخريطة</a> •
+            <a href="${esc(mapLink(h.location, h.address))}" target="_blank" rel="noopener">📍 الخريطة</a> •
             <a href="tel:${esc(h.phone)}" dir="ltr" class="ltr-inline">📞 ${esc(h.phone)}</a>
           </div>` : ""}
         </div>
@@ -215,7 +215,7 @@ body.addEventListener("click", async e => {
         <div class="detail-box"><span>نوع المخلفات والوزن</span><strong>${esc(WASTE[r.waste_type] || r.waste_type)} (${esc(r.quantity)} كجم)</strong></div>
         <div class="detail-box"><span>الفاتورة المدفوعة</span><strong>${fmtMoney(r.invoice_total || 0)}</strong></div>
         <div class="detail-box"><span>شركة النقل المنفذة</span><strong>${esc(r.transport_company_name || "بانتظار شركة نقل")}</strong></div>
-        <div class="detail-box"><span>الموقع الجغرافي</span><strong>${h.location ? `<a href="${esc(safeUrl(h.location))}" target="_blank" rel="noopener">فتح الخريطة ↗</a>` : "—"}</strong></div>
+        <div class="detail-box"><span>الموقع الجغرافي</span><strong>${h.location ? `<a href="${esc(mapLink(h.location, h.address))}" target="_blank" rel="noopener">فتح الخريطة ↗</a>` : "—"}</strong></div>
       </div>
       <div class="detail-box">
         <span>ملاحظات المستشفى</span>
