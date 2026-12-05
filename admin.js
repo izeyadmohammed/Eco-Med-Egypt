@@ -204,6 +204,7 @@ list.addEventListener("click", async e => {
     }
   }
   if (b.dataset.act === "del") {
+    if (!confirm(`حذف حساب المستشفى "${h.hospital_name}" نهائياً؟ سيُحذف الحساب وكل طلباته ورصيده، ولا يمكن التراجع.`)) return;
     try {
       await apiFetch("/api/admin/hospitals/" + encodeURIComponent(h.id), { method: "DELETE" });
       toast("تم حذف حساب المستشفى", "info");
@@ -240,6 +241,7 @@ transList.addEventListener("click", async e => {
     return showDocPreview("ترخيص شركة النقل — " + t.company_name, t.license_doc);
   }
   if (b.dataset.tact === "del") {
+    if (!confirm(`حذف شركة النقل "${t.company_name}" نهائياً؟ سيُحذف الحساب وبيانات الأسطول، ولا يمكن التراجع.`)) return;
     try {
       await apiFetch("/api/admin/transports/" + encodeURIComponent(t.id), { method: "DELETE" });
       toast("تم حذف شركة النقل", "info");

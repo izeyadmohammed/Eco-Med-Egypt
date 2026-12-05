@@ -56,7 +56,9 @@ function draw() {
 
     let actionBtn = `<span class="cell-date">مكتمل ✅</span>`;
     if (r.status === "pending") {
-      actionBtn = `<button type="button" class="button button-primary button-sm" data-act="transit" data-id="${esc(r.id)}">🚚 قبول وبدء النقل</button>`;
+      actionBtn = fleetMatches
+        ? `<button type="button" class="button button-primary button-sm" data-act="transit" data-id="${esc(r.id)}">🚚 قبول وبدء النقل</button>`
+        : `<span class="cell-date">🚫 خارج أسطول شركتك</span>`;
     } else if (r.status === "transit" && r.transport_company_id === me.id) {
       actionBtn = `<button type="button" class="button button-primary button-sm" data-act="arrived" data-id="${esc(r.id)}">🏭 تأكيد الوصول للمنشأة</button>
         <a class="button button-secondary button-sm" href="tracking.html?req=${encodeURIComponent(r.id)}">🛰️ الخريطة</a>`;

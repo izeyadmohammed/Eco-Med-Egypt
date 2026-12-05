@@ -228,6 +228,8 @@ body.addEventListener("click", async e => {
 
   const delBtn = e.target.closest("button[data-del]");
   if (delBtn) {
+    const target = all.find(x => String(x.id) === delBtn.dataset.del);
+    if (!confirm(`حذف الطلب ${target ? reqCode(target.id) : ""} نهائياً؟ لا يمكن التراجع عن الحذف.`)) return;
     try {
       await apiFetch(`/api/requests/${encodeURIComponent(delBtn.dataset.del)}`, { method: "DELETE" });
       toast("تم حذف الطلب", "info");

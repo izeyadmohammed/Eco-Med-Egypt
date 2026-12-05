@@ -1,0 +1,20 @@
+{
+  "name": "Eco Med Egypt — إدارة المخلفات الطبية",
+  "short_name": "Eco Med",
+  "description": "منصة تنظيم وتتبع التخلص الآمن من المخلفات الطبية في مصر.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b2631",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "/assets/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
