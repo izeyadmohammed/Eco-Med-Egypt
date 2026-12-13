@@ -13,6 +13,7 @@ import {
   validatePaymentInput,
   hashPassword,
   roundMoney,
+  isUuid,
 } from './lib/domain.js';
 import { store } from './lib/store.js';
 import * as sb from './lib/supabase.js';
@@ -27,6 +28,31 @@ const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const COOKIE_NAME = 'ecomed_session';
+
+// Ids that reach the database are UUIDs. Anything else in a URL (an order
+// number such as EN-6D9265, a typo, a stale link) is answered here, before it
+// can turn into a database query and a raw SQL error in the browser.
+const BAD_REQUEST_ID = 'رقم الطلب غير صحيح. تأكد من الرابط الذي فتحته.';
+const BAD_ACCOUNT_ID = 'رقم الحساب غير صحيح.';
+
+function requireUuidParam(message) {
+  return (req, res, next) => {
+    if (!isUuid(req.params.id)) return res.status(400).json({ error: message });
+    next();
+  };
+}
+
+// Never send raw database or driver text to the browser: log it and return a
+// plain Arabic sentence instead.
+function publicError(err, fallback = 'حدث خطأ غير متوقع. حاول مرة أخرى.') {
+  if (err) console.error('[api]', err && (err.stack || err.message || err));
+  const raw = String((err && err.message) || '');
+  if (!raw) return fallback;
+  if (/invalid input syntax|uuid|syntax error|violates|constraint|relation|column|permission denied|duplicate key|invalid json|ECONN|fetch failed/i.test(raw)) {
+    return fallback;
+  }
+  return raw;
+}
 
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '8mb' }));
@@ -217,7 +243,7 @@ function requireAuth(roles = null) {
       req.user = user;
       next();
     } catch (err) {
-      res.status(500).json({ error: err.message || 'خطأ في التحقق من الجلسة' });
+      res.status(500).json({ error: publicError(err, 'خطأ في التحقق من الجلسة') });
     }
   };
 }
@@ -244,7 +270,7 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
     setSessionCookie(req, res, result.user);
     res.json({ user: result.user });
   } catch (err) {
-    res.status(500).json({ error: 'تعذّر الاتصال بقاعدة البيانات: ' + err.message });
+    res.status(500).json({ error: publicError(err, 'تعذّر الاتصال بقاعدة البيانات. حاول مرة أخرى.') });
   }
 });
 
@@ -340,7 +366,7 @@ function signupHandler(kind) {
         ...(previewCode ? { previewCode } : {}),
       });
     } catch (err) {
-      res.status(500).json({ error: 'خطأ أثناء التسجيل: ' + err.message });
+      res.status(500).json({ error: publicError(err, 'خطأ أثناء التسجيل. حاول مرة أخرى.') });
     }
   };
 }
@@ -399,7 +425,7 @@ app.post('/api/auth/forgot-password', resetLimiter, async (req, res) => {
       ...(previewCode ? { previewCode } : {}),
     });
   } catch (err) {
-    res.status(500).json({ error: 'تعذّر إرسال كود التحقق: ' + err.message });
+    res.status(500).json({ error: publicError(err, 'تعذّر إرسال كود التحقق. حاول مرة أخرى.') });
   }
 });
 
@@ -416,7 +442,7 @@ app.post('/api/auth/reset-password', resetLimiter, async (req, res) => {
     if (!result.ok) return res.status(400).json({ error: result.error });
     res.json({ ok: true, message: 'تم تغيير كلمة المرور بنجاح! يمكنك تسجيل الدخول الآن.' });
   } catch (err) {
-    res.status(500).json({ error: 'تعذّر تحديث كلمة المرور: ' + err.message });
+    res.status(500).json({ error: publicError(err, 'تعذّر تحديث كلمة المرور. حاول مرة أخرى.') });
   }
 });
 
@@ -443,7 +469,7 @@ app.get('/api/leaderboard', requireAuth(['hospital', 'owner', 'transport']), asy
       : null;
     res.json({ leaderboard, mine });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
@@ -509,7 +535,7 @@ app.get('/api/wallet', requireAuth(['hospital']), async (req, res) => {
       topupRequests: topups.map(lightTopUp),
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
@@ -523,22 +549,22 @@ app.post('/api/wallet/topup-requests', requireAuth(['hospital']), async (req, re
       message: 'تم إرسال طلب الشحن، وسيُضاف الرصيد بعد موافقة الإدارة.',
     });
   } catch (err) {
-    res.status(500).json({ error: 'تعذّر إرسال طلب الشحن: ' + err.message });
+    res.status(500).json({ error: publicError(err, 'تعذّر إرسال طلب الشحن. حاول مرة أخرى.') });
   }
 });
 
-app.post('/api/wallet/topup-requests/:id/cancel', requireAuth(['hospital']), async (req, res) => {
+app.post('/api/wallet/topup-requests/:id/cancel', requireUuidParam(BAD_REQUEST_ID), requireAuth(['hospital']), async (req, res) => {
   try {
     const result = await store.cancelTopUpRequest(req.params.id, req.user.id);
     if (!result.ok) return res.status(400).json({ error: result.error });
     res.json({ ok: true, request: lightTopUp(result.request) });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
 // Receipt image, authorized per request: the owning hospital or the owner only.
-app.get('/api/topup-requests/:id/receipt', requireAuth(['hospital', 'owner']), async (req, res) => {
+app.get('/api/topup-requests/:id/receipt', requireUuidParam(BAD_REQUEST_ID), requireAuth(['hospital', 'owner']), async (req, res) => {
   try {
     const file = await store.getTopUpReceipt(req.params.id, req.user);
     if (!file) return res.status(404).json({ error: 'صورة التحويل غير موجودة' });
@@ -547,7 +573,7 @@ app.get('/api/topup-requests/:id/receipt', requireAuth(['hospital', 'owner']), a
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(file.bytes);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
@@ -561,11 +587,11 @@ app.get('/api/admin/topup-requests', requireAuth(['owner']), async (req, res) =>
     ]);
     res.json({ requests: list.map(lightTopUp), pendingCount: pending.length });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
-app.patch('/api/admin/topup-requests/:id', requireAuth(['owner']), async (req, res) => {
+app.patch('/api/admin/topup-requests/:id', requireUuidParam(BAD_REQUEST_ID), requireAuth(['owner']), async (req, res) => {
   try {
     const action = String(req.body?.action || '');
     const adminNote = String(req.body?.admin_note || '').trim().slice(0, 300) || null;
@@ -573,7 +599,7 @@ app.patch('/api/admin/topup-requests/:id', requireAuth(['owner']), async (req, r
     if (!result.ok) return res.status(400).json({ error: result.error });
     res.json({ ok: true, request: lightTopUp(result.request), balance: result.balance ?? null });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
@@ -581,7 +607,7 @@ app.get('/api/admin/payment-settings', requireAuth(['owner']), async (req, res) 
   try {
     res.json({ settings: publicPaymentSettings(await store.getPaymentSettings(true)) });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
@@ -591,7 +617,7 @@ app.patch('/api/admin/payment-settings', requireAuth(['owner']), async (req, res
     if (!result.ok) return res.status(400).json({ error: result.error });
     res.json({ ok: true, settings: publicPaymentSettings(result.settings) });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
@@ -602,7 +628,7 @@ app.post('/api/admin/payment-settings/qr', requireAuth(['owner']), async (req, r
     if (!result.ok) return res.status(400).json({ error: result.error });
     res.json({ ok: true, settings: publicPaymentSettings(result.settings) });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
@@ -655,7 +681,7 @@ app.get('/api/requests', requireAuth(['hospital', 'owner', 'transport']), async 
       hospitalsMeta: req.user.role === 'hospital' ? undefined : hospitalMap,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
@@ -693,7 +719,7 @@ app.post('/api/requests', requireAuth(['hospital']), async (req, res) => {
       discountInfo,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
@@ -705,7 +731,7 @@ app.post('/api/driver/fcm-token', requireAuth(['transport']), async (req, res) =
     await fcm.registerToken(req.user.id, token);
     res.json({ ok: true, configured: fcm.isFcmConfigured() });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
@@ -715,48 +741,48 @@ app.post('/api/driver/fcm-token/remove', requireAuth(['transport']), async (req,
     if (token) await fcm.unregisterToken(token);
     res.json({ ok: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
-app.patch('/api/requests/:id/status', requireAuth(['owner', 'transport']), async (req, res) => {
+app.patch('/api/requests/:id/status', requireUuidParam(BAD_REQUEST_ID), requireAuth(['owner', 'transport']), async (req, res) => {
   try {
     const result = await store.updateRequestStatus(req.params.id, req.body?.status, req.user);
     if (!result.ok) return res.status(400).json({ error: result.error });
     res.json({ request: result.request });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
 // --- Live vehicle tracking: the driver app posts GPS points, watchers read them ---
-app.post('/api/tracking/:id', trackingLimiter, requireAuth(['transport']), async (req, res) => {
+app.post('/api/tracking/:id', requireUuidParam(BAD_REQUEST_ID), trackingLimiter, requireAuth(['transport']), async (req, res) => {
   try {
     const result = await store.addTrackingPoint(req.params.id, req.user, req.body || {});
     if (!result.ok) return res.status(result.status || 400).json({ error: result.error });
     res.json({ ok: true, latest: result.latest, auto_arrived: result.auto_arrived || null });
   } catch (err) {
-    res.status(500).json({ error: err.message || 'خطأ أثناء حفظ الموقع' });
+    res.status(500).json({ error: publicError(err, 'خطأ أثناء حفظ الموقع') });
   }
 });
 
-app.get('/api/tracking/:id', requireAuth(['hospital', 'owner', 'transport']), async (req, res) => {
+app.get('/api/tracking/:id', requireUuidParam(BAD_REQUEST_ID), requireAuth(['hospital', 'owner', 'transport']), async (req, res) => {
   try {
     const result = await store.getTracking(req.params.id, req.user);
     if (!result.ok) return res.status(result.status || 400).json({ error: result.error });
     res.json(result);
   } catch (err) {
-    res.status(500).json({ error: err.message || 'خطأ أثناء قراءة الموقع' });
+    res.status(500).json({ error: publicError(err, 'خطأ أثناء قراءة الموقع') });
   }
 });
 
-app.delete('/api/requests/:id', requireAuth(['hospital', 'owner']), async (req, res) => {
+app.delete('/api/requests/:id', requireUuidParam(BAD_REQUEST_ID), requireAuth(['hospital', 'owner']), async (req, res) => {
   try {
     const result = await store.deleteOrCancelRequest(req.params.id, req.user);
     if (!result.ok) return res.status(400).json({ error: result.error });
     res.json({ ok: true, balance: result.balance });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
@@ -799,37 +825,37 @@ app.get('/api/admin/overview', requireAuth(['owner']), async (req, res) => {
 
     res.json({ hospitals, transports, reqStatsByHosp, reqStatsByTrans });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
-app.get('/api/admin/hospitals/:id/tax-registry', requireAuth(['owner']), async (req, res) => {
+app.get('/api/admin/hospitals/:id/tax-registry', requireUuidParam(BAD_ACCOUNT_ID), requireAuth(['owner']), async (req, res) => {
   try {
     const doc = await sb.getHospitalTaxRegistry(req.params.id);
     if (!doc) return res.status(404).json({ error: 'لا يوجد سجل ضريبي' });
     res.json({ tax_registry: doc });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
-app.patch('/api/admin/hospitals/:id', requireAuth(['owner']), async (req, res) => {
+app.patch('/api/admin/hospitals/:id', requireUuidParam(BAD_ACCOUNT_ID), requireAuth(['owner']), async (req, res) => {
   try {
     const result = await store.updateHospitalAdmin(req.params.id, req.body || {});
     if (!result.ok) return res.status(400).json({ error: result.error });
     res.json({ ok: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 
-app.delete('/api/admin/hospitals/:id', requireAuth(['owner']), async (req, res) => {
+app.delete('/api/admin/hospitals/:id', requireUuidParam(BAD_ACCOUNT_ID), requireAuth(['owner']), async (req, res) => {
   try {
     const result = await store.deleteHospitalAdmin(req.params.id);
     if (!result.ok) return res.status(404).json({ error: result.error });
     res.json({ ok: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: publicError(err) });
   }
 });
 

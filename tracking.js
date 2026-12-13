@@ -1,6 +1,9 @@
 // tracking.js — خريطة التتبع المباشر لشحنة نقل المخلفات
 const params = new URLSearchParams(location.search);
 const REQ_ID = params.get("req") || "";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const BAD_ID_MESSAGE =
+  "رقم الطلب في الرابط غير صحيح. افتح صفحة التتبع من زر «تتبع لايف» جوه الطلب.";
 
 let map = null;
 let marker = null;
@@ -105,7 +108,10 @@ async function refresh() {
     const t = await apiFetch("/api/tracking/" + encodeURIComponent(REQ_ID));
     render(t);
   } catch (err) {
-    $("trackNote").textContent = err.message || "تعذر تحميل بيانات التتبع.";
+    $("trackNote").textContent =
+      (err.status === 400 || err.status === 404)
+        ? BAD_ID_MESSAGE
+        : (err.message || "تعذر تحميل بيانات التتبع.");
     if (err.status === 401 || err.status === 403) throw err;
   }
 }
@@ -119,6 +125,21 @@ async function refresh() {
   if (!u) return;
   document.querySelector(".brand").href = homeForRole(u.role);
   $("backBtn").onclick = () => { location.href = homeForRole(u.role); };
+
+  // A link that does not carry a real order id must say so in Arabic instead
+  // of asking the server for a shipment that cannot exist.
+  if (!UUID_RE.test(REQ_ID)) {
+    $("trackReqCode").textContent = REQ_ID;
+    $("trackNote").textContent = BAD_ID_MESSAGE;
+    const badge = $("trackLiveBadge");
+    if (badge) {
+      badge.className = "status status-pending";
+      badge.textContent = "رابط غير صحيح";
+    }
+    const mapEl = document.getElementById("map");
+    if (mapEl) mapEl.style.display = "none";
+    return;
+  }
 
   map = L.map("map").setView([30.0444, 31.2357], 9);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
