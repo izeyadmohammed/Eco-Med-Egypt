@@ -137,7 +137,11 @@ async function refresh() {
       badge.textContent = "رابط غير صحيح";
     }
     const mapEl = document.getElementById("map");
-    if (mapEl) mapEl.style.display = "none";
+    if (mapEl) {
+      mapEl.style.display = "none";
+      // the empty map card would otherwise stay on screen as a stray strip
+      if (mapEl.parentElement) mapEl.parentElement.style.display = "none";
+    }
     return;
   }
 
