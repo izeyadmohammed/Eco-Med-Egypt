@@ -88,6 +88,7 @@ window.reqCode = id => {
 window.homeForRole = role => {
   if (role === "owner") return "dashboard.html";
   if (role === "transport") return "transport.html";
+  if (role === "driver") return "driver.html";
   return "hospital.html";
 };
 
@@ -183,6 +184,13 @@ window.initPageSession = async function (requiredRole) {
       return null;
     }
     window.currentUser = u;
+    if (u.demo && actions && !actions.querySelector(".demo-pill")) {
+      const pill = document.createElement("span");
+      pill.className = "demo-pill";
+      pill.textContent = "عرض تجريبي";
+      pill.title = "حساب عرض ببيانات تجريبية — غير مرتبط ببيانات حقيقية";
+      actions.prepend(pill);
+    }
     const actions = document.querySelector(".topbar-actions");
     if (actions && !actions.querySelector(".topbar-user")) {
       const tag = document.createElement("span");
@@ -191,7 +199,9 @@ window.initPageSession = async function (requiredRole) {
         ? ` (${HOSPITAL_TYPES[u.hospital_type] || "خاص"})`
         : u.role === "transport"
           ? " (شركة نقل)"
-          : "";
+          : u.role === "driver"
+            ? " (سائق)"
+            : "";
       tag.innerHTML = `<span class="user-dot"></span><span>${esc(u.name)}${esc(typeTag)}</span>`;
       actions.prepend(tag);
     }

@@ -6,8 +6,8 @@
 <title>Eco Med Egypt | بوابة شركة النقل</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="manifest" href="/manifest.json">
-<link rel="stylesheet" href="style.css?v=5">
-<script src="common.js?v=5"></script>
+<link rel="stylesheet" href="style.css?v=6">
+<script src="common.js?v=6"></script>
 </head>
 <body>
 <header class="topbar">
@@ -93,9 +93,24 @@
     </div>
   </section>
 
+  <section class="panel">
+    <div class="section-heading">
+      <h2>فريق السائقين وإسناد الشحنات</h2>
+    </div>
+    <p class="cell-date">كل شحنة بتقبلها الشركة لازم تتسند لسائق من فريقها؛ السائق بيكمّل من صفحته (أو من تطبيق السائق): بدء النقل، تأكيد الوصول، وإتمام التسليم.</p>
+    <div id="drvTeam" class="demo-buttons" style="margin-top:12px"></div>
+    <div id="drvTeamEmpty" class="empty-state" hidden>لا يوجد سائقون مسجلون في الشركة بعد.</div>
+
+    <div class="toolbar" id="assignBar" hidden style="margin-top:14px">
+      <select id="assignShipment" aria-label="الشحنة"></select>
+      <select id="assignDriver" aria-label="السائق"></select>
+      <button id="assignBtn" class="button button-primary button-sm" type="button">إسناد السائق للشحنة</button>
+    </div>
+  </section>
+
   <footer class="footer">© 2026 Eco Med Egypt — بوابة شركات النقل الطبي الآمن</footer>
 </main>
 
-<script src="transport.js?v=5"></script>
+<script src="transport.js?v=6"></script>
 </body>
 </html>

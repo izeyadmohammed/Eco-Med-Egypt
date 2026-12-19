@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eco Med Egypt | بوابة السائق</title>
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="assets/leaflet/leaflet.css">
+<script src="common.js?v=6"></script>
+<script src="assets/leaflet/leaflet.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="driver.html">
+    <span class="brand-mark">♻</span>
+    <span><strong>Eco Med</strong><small>DRIVER</small></span>
+  </a>
+  <div class="topbar-actions">
+    <span class="live-badge" title="تحديث تلقائي للشحنات والموقع">مباشر</span>
+    <button id="logoutBtn" class="button button-secondary button-sm" type="button">خروج</button>
+  </div>
+</header>
+
+<main class="page">
+  <section class="welcome">
+    <div>
+      <div class="welcome-meta">
+        <span id="drvCompanyBadge" class="status status-arrived">شركة نقل معتمدة</span>
+      </div>
+      <h1 id="drvWelcomeTitle">شحناتي</h1>
+      <p>الشحنات المسندة إليك من شركة النقل: ابدأ النقل، أكّد الوصول للمنشأة، وأتمّ التسليم — مع خريطة الموقع المباشر.</p>
+    </div>
+    <div class="welcome-symbol">🚚</div>
+  </section>
+
+  <section class="stats">
+    <div class="stat-card">
+      <div class="stat-top"><span class="stat-label">شحنات مسندة إليّ</span><span class="stat-icon">📦</span></div>
+      <strong id="drvAssigned">0</strong>
+      <span class="stat-sub">من شركة النقل</span>
+    </div>
+    <div class="stat-card">
+      <div class="stat-top"><span class="stat-label">قيد النقل</span><span class="stat-icon">🛣️</span></div>
+      <strong id="drvActive">0</strong>
+      <span class="stat-sub">في الطريق للمنشأة</span>
+    </div>
+    <div class="stat-card stat-card-accent">
+      <div class="stat-top"><span class="stat-label">تم تسليمها</span><span class="stat-icon">✅</span></div>
+      <strong id="drvDone">0</strong>
+      <span class="stat-sub">شحنات مكتملة</span>
+    </div>
+  </section>
+
+  <div class="driver-grid">
+    <section class="panel">
+      <div class="section-heading">
+        <h2>الشحنات المسندة إليّ</h2>
+      </div>
+      <div id="drvList"></div>
+      <div id="drvEmpty" class="empty-state" hidden>لا توجد شحنات مسندة لك حالياً. شركة النقل هي اللي بتسند الشحنات للسائقين.</div>
+    </section>
+
+    <section class="driver-map-card">
+      <div class="section-heading">
+        <h2>الموقع المباشر</h2>
+      </div>
+      <div id="driverMap"></div>
+      <p id="drvMapNote" class="cell-date">اختر شحنة قيد النقل لمتابعة موقعها.</p>
+    </section>
+  </div>
+
+  <footer class="footer">© 2026 Eco Med Egypt — بوابة السائق</footer>
+</main>
+
+<script src="driver.js?v=1"></script>
+</body>
+</html>

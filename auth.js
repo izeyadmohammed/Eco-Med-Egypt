@@ -22,6 +22,32 @@ if (togglePass) {
   });
 }
 
+// الدخول التجريبي: الزر بيبعت الدور بس (مستشفى / شركة نقل / سائق / مالك)،
+// والخادم هو اللي بيحدد الحساب — ما فيش أي اسم مستخدم بيتمرر من الصفحة.
+const demoButtons = document.querySelectorAll("[data-demo]");
+if (demoButtons.length) {
+  const demoMsg = document.querySelector("#demoMsg");
+  demoButtons.forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const role = btn.dataset.demo;
+      demoButtons.forEach(b => { b.disabled = true; });
+      btn.classList.add("is-loading");
+      showMsg(demoMsg, "جاري تجهيز العرض التجريبي...");
+      try {
+        const res = await apiFetch("/api/auth/demo-login", {
+          method: "POST",
+          body: JSON.stringify({ role })
+        });
+        location.href = res.home || homeForRole(res.user.role);
+      } catch (err) {
+        showMsg(demoMsg, err.message, true);
+        demoButtons.forEach(b => { b.disabled = false; });
+        btn.classList.remove("is-loading");
+      }
+    });
+  });
+}
+
 // تبديل التبويبات في صفحة التسجيل (مستشفى / شركة نقل)
 const tabHospital = document.querySelector("#tabHospital");
 const tabTransport = document.querySelector("#tabTransport");

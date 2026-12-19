@@ -6,8 +6,8 @@
 <title>Eco Med Egypt | تسجيل الدخول</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="manifest" href="/manifest.json">
-<link rel="stylesheet" href="style.css?v=5">
-<script src="common.js?v=5"></script>
+<link rel="stylesheet" href="style.css?v=6">
+<script src="common.js?v=6"></script>
 </head>
 <body class="auth">
 <aside class="hero">
@@ -33,6 +33,36 @@
     </a>
     <h1>تسجيل الدخول</h1>
     <p class="auth-sub">أدخل رقم الهاتف أو البريد الإلكتروني وكلمة المرور للمتابعة.</p>
+
+    <div class="demo-entry">
+      <div class="demo-entry-head">
+        <strong>دخول تجريبي فوري</strong>
+        <span>لجنة التحكيم والزوار — ضغطة واحدة، بدون كلمة مرور</span>
+      </div>
+      <div class="demo-buttons">
+        <button type="button" class="demo-btn" data-demo="hospital">
+          <strong>مستشفى</strong>
+          <small>طلبات ومحفظة وتتبع</small>
+        </button>
+        <button type="button" class="demo-btn" data-demo="transport">
+          <strong>شركة نقل</strong>
+          <small>شحنات وأسطول وسائقين</small>
+        </button>
+        <button type="button" class="demo-btn" data-demo="driver">
+          <strong>سائق</strong>
+          <small>شحنة قيد النقل وخريطة</small>
+        </button>
+        <button type="button" class="demo-btn" data-demo="owner">
+          <strong>مالك المنصة</strong>
+          <small>لوحة الإدارة والإيرادات</small>
+        </button>
+      </div>
+      <p class="demo-note">حسابات عرض جاهزة ببيانات تجريبية (طلبات، محفظة، شركة نقل، سائق) — منفصلة تماماً عن بيانات المنصة الحقيقية.</p>
+      <p id="demoMsg" class="form-message" role="alert"></p>
+    </div>
+
+    <div class="auth-divider"><span>أو الدخول بحسابك</span></div>
+
     <form id="loginForm">
       <label for="phone">رقم الهاتف أو البريد الإلكتروني</label>
       <input id="phone" type="text" inputmode="email" autocomplete="username" placeholder="01XXXXXXXXX أو name@example.com" dir="ltr" required>
@@ -108,7 +138,7 @@
   </div>
 </div>
 
-<script src="auth.js?v=5"></script>
+<script src="auth.js?v=6"></script>
 <script>if(/EcoMedHospitalApp\//.test(navigator.userAgent)){var r=document.getElementById("appLinkRow");if(r)r.hidden=true;}</script>
 </body>
 </html>

@@ -20,6 +20,7 @@ import * as sb from './lib/supabase.js';
 import { hasEmailProvider, sendPasswordResetEmail, sendSignupCodeEmail } from './lib/email.js';
 import { generateOtpCode, hashOtp, verifyOtpHash } from './lib/domain.js';
 import * as fcm from './lib/fcm.js';
+import { DEMO, DEMO_ROLES, isDemoRequest, isDemoHospital, isDemoHospitalName, isDemoTransport } from './lib/demo.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -187,6 +188,7 @@ function setSessionCookie(req, res, user) {
     id: user.id || user.phone,
     phone: user.phone,
     role: user.role,
+    ...(user.demo ? { demo: true } : {}),
     exp: Date.now() + 1000 * 60 * 60 * 24 * days,
   });
   const isHttps = req.secure || req.get('x-forwarded-proto') === 'https';
@@ -240,7 +242,7 @@ function requireAuth(roles = null) {
       if (roles && !roles.includes(user.role)) {
         return res.status(403).json({ error: 'ليس لديك صلاحية للوصول لهذا الإجراء' });
       }
-      req.user = user;
+      req.user = { ...user, demo: Boolean(session && session.demo) };
       next();
     } catch (err) {
       res.status(500).json({ error: publicError(err, 'خطأ في التحقق من الجلسة') });
@@ -273,6 +275,41 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
     res.status(500).json({ error: publicError(err, 'تعذّر الاتصال بقاعدة البيانات. حاول مرة أخرى.') });
   }
 });
+
+// --- One-tap demo entry (judges, teachers, visitors) ---
+// The body carries a role from a fixed list, never a username: the endpoint
+// can only ever open one of the four demo accounts, so it cannot be used to
+// sign in as a real hospital or company. Demo data is prepared on the way in.
+const demoLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 60,
+  message: 'دخول تجريبي كثيف جداً. حاول بعد دقيقة.',
+});
+
+app.post('/api/auth/demo-login', demoLimiter, async (req, res) => {
+  try {
+    const role = String((req.body && req.body.role) || '').trim();
+    if (!DEMO_ROLES.includes(role)) return res.status(400).json({ error: 'دور غير معروف' });
+    const result = await store.prepareDemo(role);
+    if (!result.ok) return res.status(503).json({ error: result.error || 'تعذّر تجهيز العرض التجريبي.' });
+    setSessionCookie(req, res, result.user);
+    res.json({ user: result.user, home: role === 'owner' ? 'dashboard.html' : role === 'transport' ? 'transport.html' : role === 'driver' ? 'driver.html' : 'hospital.html' });
+  } catch (err) {
+    res.status(503).json({ error: publicError(err, 'تعذّر تجهيز العرض التجريبي الآن. حاول مرة أخرى.') });
+  }
+});
+
+// Demo sessions are read-mostly: the visitor can create orders and move
+// shipments (that is the point), but deleting accounts or changing platform
+// settings is for the real owner only.
+function blockDemoWrite(req, res, next) {
+  if (req.user && req.user.demo) {
+    return res.status(403).json({
+      error: 'وضع العرض التجريبي: الحذف وتغيير إعدادات المنصة غير متاح. سجّل الدخول بحساب حقيقي للتعديل.',
+    });
+  }
+  next();
+}
 
 // --- Signup with email verification code ---
 // Step 1: the form is validated and a 6-digit code is emailed. Step 2: the same
@@ -380,9 +417,10 @@ app.get('/api/auth/me', async (req, res) => {
     const session = verifySession(cookies[COOKIE_NAME]);
     const user = await store.getUserProfile(session);
     if (!user) return res.json({ user: null });
+    const demo = Boolean(session && session.demo);
     // Sliding session for the app: every open renews the 90 days.
-    if (isHospitalApp(req) && user.role === 'hospital') setSessionCookie(req, res, user);
-    res.json({ user });
+    if (isHospitalApp(req) && user.role === 'hospital') setSessionCookie(req, res, { ...user, demo });
+    res.json({ user: { ...user, demo } });
   } catch {
     res.json({ user: null });
   }
@@ -459,10 +497,13 @@ app.get('/api/pricing-config', (req, res) => {
 
 app.get('/api/leaderboard', requireAuth(['hospital', 'owner', 'transport']), async (req, res) => {
   try {
-    const [requests, hospitals] = await Promise.all([
+    const demoView = Boolean(req.user.demo);
+    const [allRequests, allHospitals] = await Promise.all([
       store.getAllRequestsEnriched(),
       store.getAllHospitalsEnriched(),
     ]);
+    const requests = allRequests.filter((r) => (demoView ? isDemoRequest(r) : !isDemoRequest(r)));
+    const hospitals = allHospitals.filter((h) => (demoView ? isDemoHospital(h) : !isDemoHospital(h)));
     const leaderboard = computeHospitalLeaderboard(requests, hospitals);
     const mine = req.user.role === 'hospital'
       ? getHospitalDiscountInfo(req.user.name, requests, hospitals)
@@ -514,10 +555,13 @@ function lightTopUp(r) {
 // --- Hospital Wallet & Manual Transfer Top-Up ---
 app.get('/api/wallet', requireAuth(['hospital']), async (req, res) => {
   try {
-    const [requests, hospitals] = await Promise.all([
+    const [allRequests, allHospitals] = await Promise.all([
       store.getAllRequestsEnriched(),
       store.getAllHospitalsEnriched(),
     ]);
+    const demoView = Boolean(req.user.demo);
+    const requests = allRequests.filter((r) => (demoView ? isDemoRequest(r) : !isDemoRequest(r)));
+    const hospitals = allHospitals.filter((h) => (demoView ? isDemoHospital(h) : !isDemoHospital(h)));
     const hosp = hospitals.find((h) => h.id === req.user.id);
     if (!hosp) return res.status(404).json({ error: 'الحساب غير موجود' });
     const transactions = store.ext.transactions.filter((t) => t.hospital_id === hosp.id);
@@ -611,7 +655,7 @@ app.get('/api/admin/payment-settings', requireAuth(['owner']), async (req, res) 
   }
 });
 
-app.patch('/api/admin/payment-settings', requireAuth(['owner']), async (req, res) => {
+app.patch('/api/admin/payment-settings', requireAuth(['owner']), blockDemoWrite, async (req, res) => {
   try {
     const result = await store.savePaymentSettings(req.body || {});
     if (!result.ok) return res.status(400).json({ error: result.error });
@@ -621,7 +665,7 @@ app.patch('/api/admin/payment-settings', requireAuth(['owner']), async (req, res
   }
 });
 
-app.post('/api/admin/payment-settings/qr', requireAuth(['owner']), async (req, res) => {
+app.post('/api/admin/payment-settings/qr', requireAuth(['owner']), blockDemoWrite, async (req, res) => {
   try {
     const method = req.body?.method === 'wallet' ? 'wallet' : 'instapay';
     const result = await store.savePaymentQr(method, req.body?.image);
@@ -649,6 +693,9 @@ app.get('/api/payment-qr/:method', async (req, res) => {
 // --- Disposal Requests ---
 app.get('/api/requests', requireAuth(['hospital', 'owner', 'transport']), async (req, res) => {
   try {
+    // Demo data is isolated both ways: demo accounts see only demo orders,
+    // and real accounts never see the demo orders.
+    const demoView = Boolean(req.user.demo);
     const [allReqs, allHosps] = await Promise.all([
       store.getAllRequestsEnriched(),
       store.getAllHospitalsEnriched(),
@@ -667,13 +714,19 @@ app.get('/api/requests', requireAuth(['hospital', 'owner', 'transport']), async 
       };
     }
 
-    let list = allReqs;
+    let list = allReqs.filter((r) => (demoView ? isDemoRequest(r) : !isDemoRequest(r)));
     if (req.user.role === 'hospital') {
       list = list.filter((r) => r.hospital_name === req.user.name);
     } else if (req.user.role === 'transport') {
       list = list.filter(
         (r) => r.status === 'pending' || r.transport_company_id === req.user.id
       );
+    }
+
+    if (req.user.role === 'hospital') {
+      for (const name of Object.keys(hospitalMap)) {
+        if (isDemoHospitalName(name) !== demoView) delete hospitalMap[name];
+      }
     }
 
     res.json({
@@ -745,6 +798,85 @@ app.post('/api/driver/fcm-token/remove', requireAuth(['transport']), async (req,
   }
 });
 
+// --- Web driver view --------------------------------------------------
+// The Android driver app stays the main tool; this is the same shipment flow
+// on the web, so a demo driver (and any driver a company adds) has a page.
+app.get('/api/driver/shipments', requireAuth(['driver']), async (req, res) => {
+  try {
+    const shipments = await store.listDriverShipments(req.user);
+    res.json({
+      shipments,
+      driver: { id: req.user.id, name: req.user.name, company_name: req.user.company_name },
+    });
+  } catch (err) {
+    res.status(500).json({ error: publicError(err) });
+  }
+});
+
+app.patch('/api/driver/shipments/:id/status', requireUuidParam(BAD_REQUEST_ID), requireAuth(['driver']), async (req, res) => {
+  try {
+    const result = await store.updateDriverShipmentStatus(req.user, req.params.id, req.body?.status);
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    res.json({ request: result.request });
+  } catch (err) {
+    res.status(500).json({ error: publicError(err) });
+  }
+});
+
+app.get('/api/driver/tracking/:id', requireUuidParam(BAD_REQUEST_ID), requireAuth(['driver']), async (req, res) => {
+  try {
+    const result = await store.getTracking(req.params.id, req.user);
+    if (!result.ok) return res.status(result.status || 400).json({ error: result.error });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: publicError(err, 'خطأ أثناء قراءة الموقع') });
+  }
+});
+
+// --- Transport company: its drivers and shipment assignment -----------
+app.get('/api/transport/drivers', requireAuth(['transport']), async (req, res) => {
+  try {
+    const drivers = store.listCompanyDrivers(req.user.id);
+    const mine = (await store.getAllRequestsEnriched()).filter(
+      (r) => r.transport_company_id === req.user.id && (r.status === 'transit' || r.status === 'arrived')
+    );
+    const byDriver = {};
+    for (const r of mine) {
+      if (r.driver_id) {
+        byDriver[r.driver_id] = {
+          id: r.id,
+          code: 'EM-' + String(r.id).slice(0, 6).toUpperCase(),
+          hospital_name: r.hospital_name,
+          status: r.status,
+        };
+      }
+    }
+    res.json({
+      drivers: drivers.map((d) => ({ ...d, current: byDriver[d.id] || null })),
+      assignable: mine.map((r) => ({
+        id: r.id,
+        code: 'EM-' + String(r.id).slice(0, 6).toUpperCase(),
+        hospital_name: r.hospital_name,
+        status: r.status,
+        driver_id: r.driver_id || null,
+        driver_name: r.driver_name || null,
+      })),
+    });
+  } catch (err) {
+    res.status(500).json({ error: publicError(err) });
+  }
+});
+
+app.post('/api/transport/assign', requireAuth(['transport']), async (req, res) => {
+  try {
+    const result = await store.assignDriver(req.user, req.body || {});
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    res.json({ ok: true, driver: result.driver });
+  } catch (err) {
+    res.status(500).json({ error: publicError(err) });
+  }
+});
+
 app.patch('/api/requests/:id/status', requireUuidParam(BAD_REQUEST_ID), requireAuth(['owner', 'transport']), async (req, res) => {
   try {
     const result = await store.updateRequestStatus(req.params.id, req.body?.status, req.user);
@@ -776,7 +908,7 @@ app.get('/api/tracking/:id', requireUuidParam(BAD_REQUEST_ID), requireAuth(['hos
   }
 });
 
-app.delete('/api/requests/:id', requireUuidParam(BAD_REQUEST_ID), requireAuth(['hospital', 'owner']), async (req, res) => {
+app.delete('/api/requests/:id', requireUuidParam(BAD_REQUEST_ID), requireAuth(['hospital', 'owner']), blockDemoWrite, async (req, res) => {
   try {
     const result = await store.deleteOrCancelRequest(req.params.id, req.user);
     if (!result.ok) return res.status(400).json({ error: result.error });
@@ -789,10 +921,12 @@ app.delete('/api/requests/:id', requireUuidParam(BAD_REQUEST_ID), requireAuth(['
 // --- Admin Management (Hospitals & Transport Companies) ---
 app.get('/api/admin/overview', requireAuth(['owner']), async (req, res) => {
   try {
-    const [rawHospitals, requests] = await Promise.all([
+    const demoView = Boolean(req.user.demo);
+    const [rawHospitals, allRequests] = await Promise.all([
       store.getAllHospitalsEnriched(),
       store.getAllRequestsEnriched(),
     ]);
+    const requests = allRequests.filter((r) => (demoView ? isDemoRequest(r) : !isDemoRequest(r)));
 
     const reqStatsByHosp = {};
     for (const r of requests) {
@@ -823,7 +957,12 @@ app.get('/api/admin/overview', requireAuth(['owner']), async (req, res) => {
     const hospitals = rawHospitals.map(({ password, ...rest }) => rest);
     const transports = store.ext.transports.map(({ password_hash, ...rest }) => rest);
 
-    res.json({ hospitals, transports, reqStatsByHosp, reqStatsByTrans });
+    res.json({
+      hospitals: hospitals.filter((h) => (demoView ? isDemoHospital(h) : !isDemoHospital(h))),
+      transports: transports.filter((t) => (demoView ? isDemoTransport(t) : !isDemoTransport(t))),
+      reqStatsByHosp,
+      reqStatsByTrans,
+    });
   } catch (err) {
     res.status(500).json({ error: publicError(err) });
   }
@@ -839,7 +978,7 @@ app.get('/api/admin/hospitals/:id/tax-registry', requireUuidParam(BAD_ACCOUNT_ID
   }
 });
 
-app.patch('/api/admin/hospitals/:id', requireUuidParam(BAD_ACCOUNT_ID), requireAuth(['owner']), async (req, res) => {
+app.patch('/api/admin/hospitals/:id', requireUuidParam(BAD_ACCOUNT_ID), requireAuth(['owner']), blockDemoWrite, async (req, res) => {
   try {
     const result = await store.updateHospitalAdmin(req.params.id, req.body || {});
     if (!result.ok) return res.status(400).json({ error: result.error });
@@ -849,7 +988,7 @@ app.patch('/api/admin/hospitals/:id', requireUuidParam(BAD_ACCOUNT_ID), requireA
   }
 });
 
-app.delete('/api/admin/hospitals/:id', requireUuidParam(BAD_ACCOUNT_ID), requireAuth(['owner']), async (req, res) => {
+app.delete('/api/admin/hospitals/:id', requireUuidParam(BAD_ACCOUNT_ID), requireAuth(['owner']), blockDemoWrite, async (req, res) => {
   try {
     const result = await store.deleteHospitalAdmin(req.params.id);
     if (!result.ok) return res.status(404).json({ error: result.error });
@@ -859,7 +998,7 @@ app.delete('/api/admin/hospitals/:id', requireUuidParam(BAD_ACCOUNT_ID), require
   }
 });
 
-app.patch('/api/admin/transports/:id', requireAuth(['owner']), (req, res) => {
+app.patch('/api/admin/transports/:id', requireAuth(['owner']), blockDemoWrite, (req, res) => {
   const t = store.ext.transports.find((x) => x.id === req.params.id);
   if (!t) return res.status(404).json({ error: 'شركة النقل غير موجودة' });
 
@@ -875,7 +1014,7 @@ app.patch('/api/admin/transports/:id', requireAuth(['owner']), (req, res) => {
   res.json({ ok: true });
 });
 
-app.delete('/api/admin/transports/:id', requireAuth(['owner']), (req, res) => {
+app.delete('/api/admin/transports/:id', requireAuth(['owner']), blockDemoWrite, (req, res) => {
   const idx = store.ext.transports.findIndex((x) => x.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'شركة النقل غير موجودة' });
   store.ext.transports.splice(idx, 1);

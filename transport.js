@@ -61,9 +61,11 @@ function draw() {
         : `<span class="cell-date">🚫 خارج أسطول شركتك</span>`;
     } else if (r.status === "transit" && r.transport_company_id === me.id) {
       actionBtn = `<button type="button" class="button button-primary button-sm" data-act="arrived" data-id="${esc(r.id)}">🏭 تأكيد الوصول للمنشأة</button>
-        <a class="button button-secondary button-sm" href="tracking.html?req=${encodeURIComponent(r.id)}">🛰️ الخريطة</a>`;
+        <a class="button button-secondary button-sm" href="tracking.html?req=${encodeURIComponent(r.id)}">🛰️ الخريطة</a>
+        <span class="cell-date">${r.driver_name ? "السائق: " + esc(r.driver_name) : "بدون سائق بعد"}</span>`;
     } else if (r.status === "arrived" && r.transport_company_id === me.id) {
-      actionBtn = `<button type="button" class="button button-secondary button-sm" data-act="closed" data-id="${esc(r.id)}">✅ إتمام التسليم</button>`;
+      actionBtn = `<button type="button" class="button button-secondary button-sm" data-act="closed" data-id="${esc(r.id)}">✅ إتمام التسليم</button>
+        <span class="cell-date">${r.driver_name ? "السائق: " + esc(r.driver_name) : "بدون سائق"}</span>`;
     }
 
     return `<tr>
@@ -110,6 +112,67 @@ async function load(silent = false) {
   }
 }
 
+// فريق السائقين: قائمة سائقي الشركة وإسناد الشحنات اللي بدأت النقل
+let team = { drivers: [], assignable: [] };
+
+function drawTeam() {
+  const list = team.drivers || [];
+  $("drvTeamEmpty").hidden = list.length > 0;
+  $("drvTeam").innerHTML = list.map(d => {
+    const cur = d.current;
+    return `<div class="demo-btn" style="cursor:default">
+      <strong>${esc(d.name)}</strong>
+      <small dir="ltr" style="text-align:start">${esc(d.phone || "")}</small>
+      <small>${cur ? `في شحنة ${esc(cur.code)} — ${esc(cur.hospital_name)}` : "متاح للاسناد"}</small>
+    </div>`;
+  }).join("");
+
+  const assignable = team.assignable || [];
+  $("assignBar").hidden = !(assignable.length && list.length);
+  if (!assignable.length || !list.length) return;
+
+  const shipVal = $("assignShipment").value;
+  $("assignShipment").innerHTML = assignable.map(s =>
+    `<option value="${esc(s.id)}">${esc(s.code)} — ${esc(s.hospital_name)}${s.driver_name ? " (السائق: " + esc(s.driver_name) + ")" : ""}</option>`
+  ).join("");
+  if (shipVal && assignable.some(s => s.id === shipVal)) $("assignShipment").value = shipVal;
+
+  const drvVal = $("assignDriver").value;
+  $("assignDriver").innerHTML = list.map(d =>
+    `<option value="${esc(d.id)}">${esc(d.name)}</option>`
+  ).join("");
+  if (drvVal && list.some(d => d.id === drvVal)) $("assignDriver").value = drvVal;
+}
+
+async function loadTeam(silent = false) {
+  try {
+    team = await apiFetch("/api/transport/drivers");
+    drawTeam();
+  } catch (err) {
+    if (!silent) toast(err.message, "error");
+  }
+}
+
+$("assignBtn").onclick = async () => {
+  const requestId = $("assignShipment").value;
+  const driverId = $("assignDriver").value;
+  if (!requestId || !driverId) return;
+  const btn = $("assignBtn");
+  btn.disabled = true;
+  try {
+    await apiFetch("/api/transport/assign", {
+      method: "POST",
+      body: JSON.stringify({ requestId, driverId })
+    });
+    toast("تم إسناد الشحنة للسائق", "success");
+    await Promise.all([load(true), loadTeam(true)]);
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+};
+
 $("trBody").addEventListener("click", async e => {
   const btn = e.target.closest("button[data-act]");
   if (!btn) return;
@@ -153,5 +216,7 @@ $("exportTransportBtn").onclick = () => {
   if (!me) return;
   renderFleet();
   await load();
-  setInterval(() => load(true), 12000);
+  await loadTeam();
+  setInterval(() => { load(true).catch(() => {}); }, 12000);
+  setInterval(() => { loadTeam(true).catch(() => {}); }, 20000);
 })();
