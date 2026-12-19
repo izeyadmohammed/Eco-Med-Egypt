@@ -6,8 +6,8 @@
 <title>Eco Med Egypt | إدارة المستشفيات وشركات النقل</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="manifest" href="/manifest.json">
-<link rel="stylesheet" href="style.css?v=7">
-<script src="common.js?v=7"></script>
+<link rel="stylesheet" href="style.css?v=8">
+<script src="common.js?v=8"></script>
 </head>
 <body>
 <header class="topbar">
@@ -57,6 +57,7 @@
     <button type="button" role="tab" id="tabManageHospitals" class="mode-tab active" aria-selected="true">🏥 المستشفيات</button>
     <button type="button" role="tab" id="tabManageTransports" class="mode-tab" aria-selected="false">🚚 شركات النقل</button>
     <button type="button" role="tab" id="tabManageTopups" class="mode-tab" aria-selected="false">💳 طلبات الشحن <span id="topupBadge" class="tab-badge" hidden>0</span></button>
+    <button type="button" role="tab" id="tabManageVisits" class="mode-tab" aria-selected="false">👀 زيارات الموقع <span id="visitsBadge" class="tab-badge" hidden>0</span></button>
   </div>
 
   <!-- قسم المستشفيات -->
@@ -149,6 +150,64 @@
     </form>
   </section>
 
+  <!-- قسم زيارات الموقع -->
+  <section id="visitsPanel" class="panel" hidden>
+    <div class="section-heading"><h2>زيارات الموقع</h2></div>
+    <p class="cell-sub">كل مرة حد يفتح eco-med.hostless.app بتتسجل هنا: الوقت، الصفحة، الجهاز، ومنين جاي. الزيارات اللي بتتعمل وانت داخل بحساب الإدارة مش محسوبة في الأرقام.</p>
+
+    <section class="stats" style="margin:16px 0;">
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">زيارات اليوم</span><span class="stat-icon">📅</span></div>
+        <strong id="visitsToday">—</strong>
+        <span class="stat-sub">فتح صفحة اليوم</span>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">آخر ٧ أيام</span><span class="stat-icon">📈</span></div>
+        <strong id="visitsWeek">—</strong>
+        <span class="stat-sub">فتح صفحة</span>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">زوار مختلفون</span><span class="stat-icon">👤</span></div>
+        <strong id="visitsUnique">—</strong>
+        <span class="stat-sub">أجهزة مختلفة</span>
+      </div>
+      <div class="stat-card stat-card-accent">
+        <div class="stat-top"><span class="stat-label">آخر زيارة</span><span class="stat-icon">🕒</span></div>
+        <strong id="visitsLast">—</strong>
+        <span class="stat-sub" id="visitsLastMeta">لسه مفيش زيارات</span>
+      </div>
+    </section>
+
+    <form id="visitNotifyForm" class="panel-inner" style="margin-bottom:18px;">
+      <p class="cell-sub">إشعار الإيميل: بيوصلك إيميل أول ما جهاز جديد يفتح الموقع (إيميل واحد كل ١٠ دقايق على الأكثر).</p>
+      <div class="form-row">
+        <div>
+          <label for="visitNotifyEmail">إيميل الإشعارات</label>
+          <input id="visitNotifyEmail" type="email" dir="ltr" placeholder="name@example.com">
+        </div>
+        <div>
+          <label for="visitNotifyEnabled">الإشعار</label>
+          <select id="visitNotifyEnabled">
+            <option value="1">مفعّل</option>
+            <option value="0">متوقف</option>
+          </select>
+        </div>
+      </div>
+      <button type="submit" class="button button-primary">حفظ إعدادات الإشعار</button>
+      <p id="visitNotifyMsg" class="form-message" role="alert"></p>
+    </form>
+
+    <div class="toolbar">
+      <select id="visitsFilter" aria-label="تصفية الزيارات">
+        <option value="external">زيارات الزوار فقط</option>
+        <option value="all">كل الزيارات (مع زياراتي)</option>
+      </select>
+      <button type="button" id="clearVisitsBtn" class="button button-secondary button-sm">🧹 مسح السجل</button>
+    </div>
+
+    <div id="visitsList"></div>
+  </section>
+
   <footer class="footer">© 2026 Eco Med Egypt — إدارة المستشفيات وشركات النقل</footer>
 </main>
 
@@ -195,6 +254,6 @@
   </div>
 </div>
 
-<script src="admin.js?v=7"></script>
+<script src="admin.js?v=8"></script>
 </body>
 </html>

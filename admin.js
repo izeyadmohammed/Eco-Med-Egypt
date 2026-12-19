@@ -22,6 +22,7 @@ $("tabManageHospitals").onclick = () => {
   $("hospitalsPanel").hidden = false;
   $("transportsPanel").hidden = true;
   $("topupsPanel").hidden = true;
+  $("visitsPanel").hidden = true;
 };
 
 $("tabManageTransports").onclick = () => {
@@ -30,6 +31,7 @@ $("tabManageTransports").onclick = () => {
   $("transportsPanel").hidden = false;
   $("hospitalsPanel").hidden = true;
   $("topupsPanel").hidden = true;
+  $("visitsPanel").hidden = true;
 };
 
 async function render() {
@@ -444,6 +446,7 @@ $("tabManageTopups").onclick = () => {
   $("hospitalsPanel").hidden = true;
   $("transportsPanel").hidden = true;
   $("topupsPanel").hidden = false;
+  $("visitsPanel").hidden = true;
   loadTopups();
 };
 
@@ -564,3 +567,155 @@ $("setQrWallet").addEventListener("change", () => uploadQr("wallet", "setQrWalle
   if (!me) return;
   await Promise.all([render(), loadTopups(), loadPaySettings()]);
 })();
+
+// --- زيارات الموقع ---
+let visitsData = { summary: null, visits: [], settings: null };
+
+function fmtVisitTime(iso) {
+  if (!iso) return "—";
+  try {
+    return new Intl.DateTimeFormat("ar-EG", {
+      timeZone: "Africa/Cairo",
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit"
+    }).format(new Date(iso));
+  } catch { return "—"; }
+}
+
+$("tabManageVisits").onclick = () => {
+  ["tabManageHospitals", "tabManageTransports", "tabManageTopups"].forEach(id => {
+    $(id).classList.remove("active");
+    $(id).setAttribute("aria-selected", "false");
+  });
+  $("tabManageVisits").classList.add("active");
+  $("tabManageVisits").setAttribute("aria-selected", "true");
+  $("hospitalsPanel").hidden = true;
+  $("transportsPanel").hidden = true;
+  $("topupsPanel").hidden = true;
+  $("visitsPanel").hidden = false;
+  loadVisits();
+};
+
+$("visitsFilter").addEventListener("change", loadVisits);
+
+async function loadVisits() {
+  const list = $("visitsList");
+  try {
+    const internal = $("visitsFilter").value === "all" ? "1" : "0";
+    const res = await apiFetch("/api/admin/visits?limit=300&internal=" + internal);
+    visitsData = res;
+    const s = res.summary || {};
+    $("visitsToday").textContent = s.today ?? 0;
+    $("visitsWeek").textContent = s.week ?? 0;
+    $("visitsUnique").textContent = s.uniques ?? 0;
+    const last = s.last;
+    $("visitsLast").textContent = last ? fmtVisitTime(last.ts) : "—";
+    $("visitsLastMeta").textContent = last
+      ? `${last.pageLabel || last.page} · ${last.source || "مباشر"}`
+      : "لسه مفيش زيارات";
+    const badge = $("visitsBadge");
+    badge.hidden = !s.today;
+    badge.textContent = s.today || 0;
+
+    const settings = res.settings || {};
+    if (document.activeElement !== $("visitNotifyEmail")) {
+      $("visitNotifyEmail").value = settings.notifyEmail || "";
+    }
+    $("visitNotifyEnabled").value = settings.notifyEnabled ? "1" : "0";
+
+    drawVisits(res.visits || []);
+  } catch (err) {
+    list.innerHTML = `<div class="empty-state error">${esc(err.message)}</div>`;
+  }
+}
+
+function drawVisits(rows) {
+  const list = $("visitsList");
+  if (!rows.length) {
+    list.innerHTML = '<div class="empty-state">لسه مفيش زيارات مسجّلة.</div>';
+    return;
+  }
+  const body = rows.map(v => {
+    const device = v.app ? v.app : `${v.device} · ${v.os}`;
+    const tags = [
+      v.isNew ? '<span class="badge-soft">جديد</span>' : "",
+      v.demo ? '<span class="badge-soft">تجريبي</span>' : "",
+      v.internal ? '<span class="badge-soft">إدارة</span>' : ""
+    ].filter(Boolean).join(" ");
+    return `<tr>
+      <td>${esc(fmtVisitTime(v.ts))}</td>
+      <td><strong>${esc(v.pageLabel || v.page)}</strong></td>
+      <td>${esc(device)}<div class="cell-sub">${esc(v.browser || "")}</div></td>
+      <td>${esc(v.source || "مباشر")} ${tags}</td>
+      <td><span dir="ltr" class="ltr-inline">${esc(v.ip || "—")}</span></td>
+      <td><button class="button button-secondary button-sm" data-visit-del="${esc(v.id)}">حذف</button></td>
+    </tr>`;
+  }).join("");
+
+  list.innerHTML = `<div class="table-wrap"><table>
+    <thead><tr>
+      <th>الوقت</th><th>الصفحة</th><th>الجهاز</th><th>المصدر</th><th>IP</th><th></th>
+    </tr></thead>
+    <tbody>${body}</tbody>
+  </table></div>`;
+}
+
+$("visitsList").addEventListener("click", async e => {
+  const btn = e.target.closest("button[data-visit-del]");
+  if (!btn) return;
+  btn.disabled = true;
+  try {
+    await apiFetch("/api/admin/visits/" + encodeURIComponent(btn.dataset.visitDel), { method: "DELETE" });
+    await loadVisits();
+    toast("تم حذف الزيارة", "success");
+  } catch (err) {
+    btn.disabled = false;
+    toast(err.message, "error");
+  }
+});
+
+$("clearVisitsBtn").onclick = async () => {
+  if (!confirm("مسح كل سجل الزيارات؟ الأرقام هترجع صفر.")) return;
+  const btn = $("clearVisitsBtn");
+  btn.disabled = true;
+  try {
+    await apiFetch("/api/admin/visits", { method: "DELETE" });
+    await loadVisits();
+    toast("تم مسح السجل", "success");
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+$("visitNotifyForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const msg = $("visitNotifyMsg");
+  const btn = e.target.querySelector("button[type=submit]");
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "جارٍ الحفظ...";
+  msg.textContent = "";
+  try {
+    await apiFetch("/api/admin/visits/settings", {
+      method: "PATCH",
+      body: JSON.stringify({
+        notifyEmail: $("visitNotifyEmail").value.trim(),
+        notifyEnabled: $("visitNotifyEnabled").value === "1"
+      })
+    });
+    msg.textContent = "تم حفظ إعدادات الإشعار.";
+    msg.className = "form-message success";
+    toast("تم حفظ إعدادات الإشعار", "success");
+    await loadVisits();
+  } catch (err) {
+    msg.textContent = err.message;
+    msg.className = "form-message error";
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+});
