@@ -20,6 +20,8 @@ import * as sb from './lib/supabase.js';
 import { hasEmailProvider, sendPasswordResetEmail, sendSignupCodeEmail } from './lib/email.js';
 import { generateOtpCode, hashOtp, verifyOtpHash } from './lib/domain.js';
 import * as fcm from './lib/fcm.js';
+import * as visits from './lib/visits.js';
+import { VISITOR_COOKIE } from './lib/visits.js';
 import { DEMO, DEMO_ROLES, isDemoRequest, isDemoHospital, isDemoHospitalName, isDemoTransport } from './lib/demo.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -129,6 +131,60 @@ app.use((req, res, next) => {
     return res.status(404).end();
   }
   next();
+});
+
+// --- سجل زيارات الموقع ---
+// كل فتح لصفحة بيتسجل: الوقت، الصفحة، الجهاز، المصدر، والـIP. أول زيارة من كل
+// زائر جديد بيتبعت عنها إيميل لصاحب المنصة. التسجيل ما بيعطّلش تحميل الصفحة أبداً.
+app.use((req, res, next) => {
+  try {
+    if (req.method !== 'GET') return next();
+    const p = req.path;
+    if (!(p === '/' || /\.html$/i.test(p))) return next();
+
+    const cookies = parseCookies(req);
+    let vid = cookies[VISITOR_COOKIE];
+    const isNew = !vid || !/^[a-f0-9]{24,48}$/.test(vid);
+    if (isNew) vid = crypto.randomBytes(16).toString('hex');
+
+    if (isNew) {
+      const isHttps = req.secure || req.get('x-forwarded-proto') === 'https';
+      res.append(
+        'Set-Cookie',
+        [
+          `${VISITOR_COOKIE}=${vid}`,
+          'Path=/',
+          'HttpOnly',
+          'Max-Age=' + 60 * 60 * 24 * 365,
+          isHttps ? 'SameSite=Lax; Secure' : 'SameSite=Lax',
+        ].join('; ')
+      );
+    }
+
+    const session = verifySession(cookies[COOKIE_NAME]);
+    const internal = Boolean(session && session.role === 'owner');
+    const demo = Boolean(session && session.demo);
+    const url = req.originalUrl || p;
+    const referrer = req.get('referer') || '';
+    const ua = req.get('user-agent') || '';
+    // خلف Cloudflare + بروكسي الاستضافة: العنوان الحقيقي في cf-connecting-ip،
+    // وبعده أول عنوان في x-forwarded-for. req.ip بيرجع عنوان حدود Cloudflare.
+    const forwarded = String(req.get('x-forwarded-for') || '').split(',')[0].trim();
+    const ip = req.get('cf-connecting-ip') || forwarded || req.ip || req.socket.remoteAddress || '';
+    const country = req.get('cf-ipcountry') || '';
+    const city = req.get('cf-ipcity') || '';
+
+    res.on('finish', () => {
+      if (res.statusCode >= 400) return;
+      visits
+        .recordVisit({ page: p, url, referrer, ua, ip, country, city, vid, isNew, internal, demo })
+        .catch((err) => console.warn('Visit log skipped:', err.message));
+    });
+    next();
+  } catch (err) {
+    console.warn('Visit log middleware error:', err.message);
+    next();
+  }
 });
 
 // HTML/JS/CSS revalidate every load, so a new deploy is never hidden behind a cached old script.
@@ -921,6 +977,55 @@ app.delete('/api/requests/:id', requireUuidParam(BAD_REQUEST_ID), requireAuth(['
   }
 });
 
+// --- سجل زيارات الموقع (للمالك) ---
+app.get('/api/admin/visits', requireAuth(['owner']), (req, res) => {
+  try {
+    const scope = String(req.query.scope || 'visitors');
+    const includeInternal = scope === 'all';
+    const includeBots = scope === 'all';
+    res.json({
+      summary: visits.summary({ includeInternal, includeBots }),
+      visits: visits.list({ limit: Number(req.query.limit) || 200, includeInternal, includeBots }),
+      settings: visits.getSettings(),
+    });
+  } catch (err) {
+    res.status(500).json({ error: publicError(err, 'تعذّر تحميل سجل الزيارات') });
+  }
+});
+
+app.patch('/api/admin/visits/settings', requireAuth(['owner']), blockDemoWrite, (req, res) => {
+  try {
+    const body = req.body || {};
+    const result = visits.setSettings({
+      notifyEmail: typeof body.notifyEmail === 'string' ? body.notifyEmail : undefined,
+      notifyEnabled: typeof body.notifyEnabled === 'boolean' ? body.notifyEnabled : undefined,
+    });
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    res.json({ settings: result.settings });
+  } catch (err) {
+    res.status(500).json({ error: publicError(err, 'تعذّر حفظ إعدادات الإشعار') });
+  }
+});
+
+app.delete('/api/admin/visits/:id', requireUuidParam(BAD_REQUEST_ID), requireAuth(['owner']), blockDemoWrite, (req, res) => {
+  try {
+    const removed = visits.removeVisit(req.params.id);
+    if (!removed) return res.status(404).json({ error: 'الزيارة غير موجودة' });
+    res.json({ ok: true, summary: visits.summary({ includeInternal: true }) });
+  } catch (err) {
+    res.status(500).json({ error: publicError(err, 'تعذّر حذف الزيارة') });
+  }
+});
+
+app.delete('/api/admin/visits', requireAuth(['owner']), blockDemoWrite, (req, res) => {
+  try {
+    const removed = visits.clearVisits();
+    res.json({ ok: true, removed, summary: visits.summary({ includeInternal: true }) });
+  } catch (err) {
+    res.status(500).json({ error: publicError(err, 'تعذّر مسح السجل') });
+  }
+});
+
 // --- Admin Management (Hospitals & Transport Companies) ---
 app.get('/api/admin/overview', requireAuth(['owner']), async (req, res) => {
   try {
@@ -1049,6 +1154,7 @@ app.use((req, res) => {
 });
 
 await store.init();
+await visits.init();
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Eco Med Egypt running on http://0.0.0.0:${PORT}`);
 });
