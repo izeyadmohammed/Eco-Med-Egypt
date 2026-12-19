@@ -184,6 +184,7 @@ window.initPageSession = async function (requiredRole) {
       return null;
     }
     window.currentUser = u;
+    const actions = document.querySelector(".topbar-actions");
     if (u.demo && actions && !actions.querySelector(".demo-pill")) {
       const pill = document.createElement("span");
       pill.className = "demo-pill";
@@ -191,7 +192,6 @@ window.initPageSession = async function (requiredRole) {
       pill.title = "حساب عرض ببيانات تجريبية — غير مرتبط ببيانات حقيقية";
       actions.prepend(pill);
     }
-    const actions = document.querySelector(".topbar-actions");
     if (actions && !actions.querySelector(".topbar-user")) {
       const tag = document.createElement("span");
       tag.className = "topbar-user";
