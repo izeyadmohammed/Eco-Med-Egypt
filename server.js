@@ -629,13 +629,16 @@ app.get('/api/admin/topup-requests', requireAuth(['owner']), async (req, res) =>
       store.listTopUpRequests({ status: status === 'all' ? null : status, limit: 200 }),
       store.listTopUpRequests({ status: 'pending', limit: 200 }),
     ]);
-    res.json({ requests: list.map(lightTopUp), pendingCount: pending.length });
+    // Demo sessions only ever see the demo hospital's top-ups.
+    const demoView = Boolean(req.user.demo);
+    const keep = (r) => isDemoHospitalName(r.hospital_name) === demoView;
+    res.json({ requests: list.filter(keep).map(lightTopUp), pendingCount: pending.filter(keep).length });
   } catch (err) {
     res.status(500).json({ error: publicError(err) });
   }
 });
 
-app.patch('/api/admin/topup-requests/:id', requireUuidParam(BAD_REQUEST_ID), requireAuth(['owner']), async (req, res) => {
+app.patch('/api/admin/topup-requests/:id', requireUuidParam(BAD_REQUEST_ID), requireAuth(['owner']), blockDemoWrite, async (req, res) => {
   try {
     const action = String(req.body?.action || '');
     const adminNote = String(req.body?.admin_note || '').trim().slice(0, 300) || null;
@@ -968,7 +971,7 @@ app.get('/api/admin/overview', requireAuth(['owner']), async (req, res) => {
   }
 });
 
-app.get('/api/admin/hospitals/:id/tax-registry', requireUuidParam(BAD_ACCOUNT_ID), requireAuth(['owner']), async (req, res) => {
+app.get('/api/admin/hospitals/:id/tax-registry', requireUuidParam(BAD_ACCOUNT_ID), requireAuth(['owner']), blockDemoWrite, async (req, res) => {
   try {
     const doc = await sb.getHospitalTaxRegistry(req.params.id);
     if (!doc) return res.status(404).json({ error: 'لا يوجد سجل ضريبي' });
