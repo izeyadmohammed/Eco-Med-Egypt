@@ -647,7 +647,7 @@ function drawVisits(rows) {
     return `<tr>
       <td>${esc(fmtVisitTime(v.ts))}</td>
       <td><strong>${esc(v.pageLabel || v.page)}</strong></td>
-      <td>${esc(device)}<div class="cell-sub">${esc(v.browser || "")}</div></td>
+      <td>${esc(device)}<div class="cell-sub">${esc(v.browser || "")}</div>${v.userAgent ? `<div class="cell-sub ua-line" dir="ltr" title="${esc(v.userAgent)}">${esc(v.userAgent)}</div>` : ""}</td>
       <td>${esc(v.source || "مباشر")} ${tags}</td>
       <td><span dir="ltr" class="ltr-inline">${esc(v.ip || "—")}</span></td>
       <td><button class="button button-secondary button-sm" data-visit-del="${esc(v.id)}">حذف</button></td>
